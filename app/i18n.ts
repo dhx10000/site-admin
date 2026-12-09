@@ -1,0 +1,97 @@
+export type Lang = 'en' | 'pl'
+
+const en = {
+  signIn: 'Sign in',
+  signInTitle: 'Edit your website',
+  email: 'Email',
+  password: 'Password',
+  wrongLogin: 'Email or password is not correct.',
+  signOut: 'Sign out',
+  viewLive: 'View live site',
+  publish: 'Publish',
+  publishing: 'Publishing…',
+  undo: 'Undo',
+  discard: 'Discard changes',
+  discardConfirm: 'Throw away all unpublished changes?',
+  allPublished: 'Everything is published',
+  unpublished: (n: number) => (n === 1 ? '1 unpublished change' : `${n} unpublished changes`),
+  published: 'Published. The live site updates in about a minute.',
+  placeholder: 'Describe a change, e.g. "Add our opening hours to the contact page"',
+  send: 'Send',
+  stop: 'Stop',
+  working: 'Working on it…',
+  youAreOn: 'You are on',
+  reload: 'Reload preview',
+  hello: 'Hi! Tell me what you would like to change on your website. I will show you the result on the right, and nothing goes live until you press Publish.',
+  examples: [
+    'Change the phone number on every page to +00 987 654 321',
+    'Add a short FAQ section to this page with three questions',
+    'Make the main button on this page green',
+  ],
+  tool: {
+    list: 'Looking through the site',
+    read: 'Reading',
+    edit: 'Editing',
+    write: 'Writing',
+    delete: 'Removing',
+    replace_everywhere: 'Updating every page',
+  } as Record<string, string>,
+  saved: (n: number) => (n === 1 ? 'Saved 1 file' : `Saved ${n} files`),
+  errors: {
+    'server-error': 'Something went wrong. Please try again in a moment.',
+    'ai-key': 'The AI service is not set up for this site yet. Please contact your developer.',
+    'merge-conflict': 'The site was changed by your developer at the same time. Please contact them to publish.',
+    'not-logged-in': 'Your session ended. Please sign in again.',
+  } as Record<string, string>,
+}
+
+type Dict = typeof en
+
+const pl: Dict = {
+  signIn: 'Zaloguj się',
+  signInTitle: 'Edytuj swoją stronę',
+  email: 'E-mail',
+  password: 'Hasło',
+  wrongLogin: 'Nieprawidłowy e-mail lub hasło.',
+  signOut: 'Wyloguj',
+  viewLive: 'Zobacz stronę',
+  publish: 'Opublikuj',
+  publishing: 'Publikowanie…',
+  undo: 'Cofnij',
+  discard: 'Odrzuć zmiany',
+  discardConfirm: 'Odrzucić wszystkie nieopublikowane zmiany?',
+  allPublished: 'Wszystko opublikowane',
+  unpublished: (n: number) =>
+    n === 1 ? '1 nieopublikowana zmiana' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? `${n} nieopublikowane zmiany` : `${n} nieopublikowanych zmian`,
+  published: 'Opublikowano. Strona zaktualizuje się w ciągu około minuty.',
+  placeholder: 'Opisz zmianę, np. „Dodaj godziny otwarcia na stronie kontaktowej”',
+  send: 'Wyślij',
+  stop: 'Zatrzymaj',
+  working: 'Pracuję nad tym…',
+  youAreOn: 'Jesteś na',
+  reload: 'Odśwież podgląd',
+  hello: 'Cześć! Napisz, co chcesz zmienić na swojej stronie. Wynik pokażę po prawej, a nic nie trafi na stronę, dopóki nie klikniesz „Opublikuj”.',
+  examples: [
+    'Zmień numer telefonu na każdej stronie na +00 987 654 321',
+    'Dodaj na tej stronie krótką sekcję FAQ z trzema pytaniami',
+    'Zmień kolor głównego przycisku na tej stronie na zielony',
+  ],
+  tool: {
+    list: 'Przeglądam stronę',
+    read: 'Czytam',
+    edit: 'Edytuję',
+    write: 'Zapisuję',
+    delete: 'Usuwam',
+    replace_everywhere: 'Aktualizuję wszystkie podstrony',
+  },
+  saved: (n: number) => (n === 1 ? 'Zapisano 1 plik' : `Zapisano plików: ${n}`),
+  errors: {
+    'server-error': 'Coś poszło nie tak. Spróbuj ponownie za chwilę.',
+    'ai-key': 'Usługa AI nie jest jeszcze skonfigurowana dla tej strony. Skontaktuj się ze swoim deweloperem.',
+    'merge-conflict': 'Twój deweloper zmienił stronę w tym samym czasie. Skontaktuj się z nim, aby opublikować.',
+    'not-logged-in': 'Sesja wygasła. Zaloguj się ponownie.',
+  },
+}
+
+export const dict: Record<Lang, Dict> = {en, pl}
+export type {Dict}

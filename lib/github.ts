@@ -1,0 +1,161 @@
+import 'server-only'
+
+import {githubToken} from './config'
+
+/** Minimal GitHub REST client for the Git Data API (refs, trees, blobs, commits). */
+
+export class GitHubError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message)
+  }
+}
+
+/** GITHUB_API_URL: only for GitHub Enterprise or tests. */
+const apiBase = () => process.env.GITHUB_API_URL || 'https://api.github.com'
+
+async function gh<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${apiBase()}${path}`, {
+    ...init,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${githubToken()}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+    cache: 'no-store',
+  })
+  if (!res.ok) {
+    throw new GitHubError(`GitHub ${init.method ?? 'GET'} ${path}: ${res.status} ${await res.text()}`, res.status)
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+export type TreeEntry = {path: string; mode: string; type: 'blob' | 'tree' | 'commit'; sha: string; size?: number}
+
+export async function getBranchSha(repo: string, branch: string): Promise<string | null> {
+  try {
+    const ref = await gh<{object: {sha: string}}>(`/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`)
+    return ref.object.sha
+  } catch (error) {
+    if (error instanceof GitHubError && error.status === 404) return null
+    throw error
+  }
+}
+
+export async function createBranch(repo: string, branch: string, sha: string) {
+  await gh(`/repos/${repo}/git/refs`, {method: 'POST', body: JSON.stringify({ref: `refs/heads/${branch}`, sha})})
+}
+
+/** Moves a branch. Without `force` GitHub only accepts fast-forwards. */
+export async function moveBranch(repo: string, branch: string, sha: string, force = false) {
+  await gh(`/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({sha, force}),
+  })
+}
+
+export async function getCommit(repo: string, sha: string) {
+  return gh<{sha: string; tree: {sha: string}; parents: {sha: string}[]; message: string}>(
+    `/repos/${repo}/git/commits/${sha}`,
+  )
+}
+
+const treeCache = new Map<string, TreeEntry[]>()
+
+/** All files of a commit. Cached per commit: a commit never changes. */
+export async function getFiles(repo: string, commitSha: string): Promise<TreeEntry[]> {
+  const key = `${repo}@${commitSha}`
+  const hit = treeCache.get(key)
+  if (hit) return hit
+  const commit = await getCommit(repo, commitSha)
+  const tree = await gh<{tree: TreeEntry[]; truncated: boolean}>(
+    `/repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`,
+  )
+  const files = tree.tree.filter((e) => e.type === 'blob')
+  if (treeCache.size > 200) treeCache.clear()
+  treeCache.set(key, files)
+  return files
+}
+
+const blobCache = new Map<string, Buffer>()
+
+/** File contents by blob sha. Cached: a blob never changes. */
+export async function getBlob(repo: string, blobSha: string): Promise<Buffer> {
+  const hit = blobCache.get(blobSha)
+  if (hit) return hit
+  const blob = await gh<{content: string; encoding: string}>(`/repos/${repo}/git/blobs/${blobSha}`)
+  const buffer = Buffer.from(blob.content, blob.encoding === 'base64' ? 'base64' : 'utf8')
+  if (blobCache.size > 2000) blobCache.clear()
+  blobCache.set(blobSha, buffer)
+  return buffer
+}
+
+/** One file of a commit, or null when it doesn't exist. */
+export async function readFileAt(repo: string, commitSha: string, path: string): Promise<Buffer | null> {
+  const entry = (await getFiles(repo, commitSha)).find((e) => e.path === path)
+  return entry ? getBlob(repo, entry.sha) : null
+}
+
+/**
+ * Commits changed files on top of `parentSha` and returns the new commit sha.
+ * `changes`: path -> new text content, or null to delete the file.
+ */
+export async function commitFiles(
+  repo: string,
+  parentSha: string,
+  changes: Map<string, string | null>,
+  message: string,
+  author?: {name: string; email: string},
+): Promise<string> {
+  const parent = await getCommit(repo, parentSha)
+  const tree = await Promise.all(
+    [...changes.entries()].map(async ([path, content]) => {
+      if (content === null) return {path, mode: '100644', type: 'blob', sha: null}
+      const blob = await gh<{sha: string}>(`/repos/${repo}/git/blobs`, {
+        method: 'POST',
+        body: JSON.stringify({content: Buffer.from(content, 'utf8').toString('base64'), encoding: 'base64'}),
+      })
+      return {path, mode: '100644', type: 'blob', sha: blob.sha}
+    }),
+  )
+  const newTree = await gh<{sha: string}>(`/repos/${repo}/git/trees`, {
+    method: 'POST',
+    body: JSON.stringify({base_tree: parent.tree.sha, tree}),
+  })
+  const commit = await gh<{sha: string}>(`/repos/${repo}/git/commits`, {
+    method: 'POST',
+    body: JSON.stringify({message, tree: newTree.sha, parents: [parentSha], ...(author ? {author} : {})}),
+  })
+  return commit.sha
+}
+
+/** How many commits `head` is ahead of / behind `base`. */
+export async function compare(repo: string, base: string, head: string) {
+  const data = await gh<{ahead_by: number; behind_by: number; commits: {sha: string; commit: {message: string}}[]}>(
+    `/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
+  )
+  return data
+}
+
+/** Merges `head` into `base` with a merge commit. Returns the merge sha, or null when there was nothing to merge. */
+export async function merge(repo: string, base: string, head: string, message: string): Promise<string | null> {
+  const res = await fetch(`${apiBase()}/repos/${repo}/merges`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${githubToken()}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({base, head, commit_message: message}),
+    cache: 'no-store',
+  })
+  if (res.status === 204) return null
+  if (res.status === 409) throw new GitHubError('merge-conflict', 409)
+  if (!res.ok) throw new GitHubError(`GitHub merge: ${res.status} ${await res.text()}`, res.status)
+  return ((await res.json()) as {sha: string}).sha
+}

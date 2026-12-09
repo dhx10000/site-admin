@@ -1,36 +1,66 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Site editor
 
-## Getting Started
+A chat-based editor for customers' plain HTML websites. The customer logs in, sees their site next to a chat, asks for changes in plain words (English or Polish), sees the result in seconds, and presses **Publish** to put it live.
 
-First, run the development server:
+## How it works
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+| Step | What happens |
+| --- | --- |
+| Log in | Each customer has an email and password (see `CUSTOMERS` below) and only sees their own site. |
+| Preview | The site is shown from the `ai-draft` branch of its GitHub repository. The editor knows which page the customer is on. |
+| Chat | Claude reads and edits the site's files. All edits from one message become one commit on `ai-draft`, and the preview reloads. |
+| Undo / Discard | Undo removes the last unpublished change; Discard removes all of them. |
+| Publish | `ai-draft` is merged into the live branch (`main`). Vercel deploys the site as usual. |
+
+Rules for Claude come from two places: the built-in rules in `lib/agent.ts` (keep the design, no trackers or external scripts, reply in the customer's language) and an optional `AGENTS.md` in each customer's site repository.
+
+## Set up on Vercel
+
+1. Import this repository as a new Vercel project (Framework: Next.js).
+2. Add these environment variables (all **Secret** except where noted):
+
+| Name | Value |
+| --- | --- |
+| `SESSION_SECRET` | a random string of at least 32 characters (`openssl rand -hex 32`) |
+| `GITHUB_TOKEN` | a fine-grained GitHub token, **Contents: Read and write** on every customer site repository |
+| `ANTHROPIC_API_KEY` | the default Anthropic API key |
+| `CUSTOMERS` | the customer list, one line of JSON (below) |
+| `ANTHROPIC_MODEL` | optional (Config), default `claude-sonnet-5-5` |
+
+3. Deploy.
+
+### `CUSTOMERS`
+
+```json
+[{"id":"harbor","name":"Harbor & Pine Accounting","email":"owner@example.com","passwordHash":"scrypt$…","repo":"dhx10000/test-site","branch":"main","liveUrl":"https://test-site.vercel.app","anthropicKeyEnv":"ANTHROPIC_API_KEY_HARBOR"}]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- `id`: short, letters and digits only. `branch`: the branch Vercel deploys (default `main`).
+- `passwordHash`: run `npm run hash-password -- "their password"` and paste the output.
+- `anthropicKeyEnv` (optional): the name of another environment variable holding this customer's own Anthropic key, so the usage is billed to them.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Adding a customer
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Their site must be in a GitHub repository that Vercel deploys from `main`.
+2. Give `GITHUB_TOKEN` access to that repository (GitHub → Settings → Developer settings → the token → Repository access).
+3. Optional: add an `AGENTS.md` to their repository with site-specific rules (see `dhx10000/test-site`).
+4. Add them to `CUSTOMERS` (and their key variable, if any), then redeploy this project.
 
-## Learn More
+Vercel only deploys commits whose author is a member of the Vercel team. Commits made by the editor are authored by the owner of `GITHUB_TOKEN`, so that person must be a member of the team that hosts the customer's site.
 
-To learn more about Next.js, take a look at the following resources:
+## Develop
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+cp .env.example .env.local   # fill in the values
+npm install
+npm run dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`npm run lint`, `npm run type-check`, `npm run build`.
 
-## Deploy on Vercel
+## Known limits of this first version
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- No image uploads yet: Claude can only use images already in the site.
+- No login rate limiting yet; use long passwords.
+- One person editing a site at a time (a second tab's changes are refused, not lost).
+- A chat message can run up to 5 minutes (`maxDuration` in `app/api/chat/route.ts`).
