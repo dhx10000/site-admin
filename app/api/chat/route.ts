@@ -13,13 +13,21 @@ export async function POST(request: Request) {
   const customer = await currentCustomer()
   if (!customer) return Response.json({error: 'not-logged-in'}, {status: 401})
 
-  const body = (await request.json()) as {message?: string; history?: ChatTurn[]; pagePath?: string}
-  const message = String(body.message ?? '').trim().slice(0, 8000)
+  const body = (await request.json()) as {
+    message?: string
+    history?: ChatTurn[]
+    pagePath?: string
+    lang?: string
+  }
+  const message = String(body.message ?? '')
+    .trim()
+    .slice(0, 8000)
   if (!message) return Response.json({error: 'empty-message'}, {status: 400})
   const history = (Array.isArray(body.history) ? body.history : [])
     .filter((t) => (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string' && t.content.trim())
     .map((t) => ({role: t.role, content: t.content.slice(0, 8000)}))
   const pagePath = typeof body.pagePath === 'string' && body.pagePath.startsWith('/') ? body.pagePath : '/'
+  const uiLang = body.lang === 'pl' ? 'pl' : 'en'
 
   const encoder = new TextEncoder()
   const stream = new ReadableStream({
@@ -34,6 +42,7 @@ export async function POST(request: Request) {
           history,
           message,
           pagePath,
+          uiLang,
           emit: send,
           signal: request.signal,
         })
@@ -41,13 +50,19 @@ export async function POST(request: Request) {
       } catch (error) {
         console.error(error)
         const text = (error as Error).message ?? ''
-        send({type: 'error', error: /api[_ ]key|authentication|401/i.test(text) ? 'ai-key' : 'server-error'})
+        send({
+          type: 'error',
+          error: /api[_ ]key|authentication|401/i.test(text) ? 'ai-key' : 'server-error',
+        })
       } finally {
         controller.close()
       }
     },
   })
   return new Response(stream, {
-    headers: {'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store'},
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
   })
 }

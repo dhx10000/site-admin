@@ -59,6 +59,8 @@ select { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; ba
 .activity li::before { content: '✓ '; }
 .working { font-size: 13px; color: var(--muted); font-style: italic; }
 .error { color: var(--error); font-size: 14px; }
+.note { align-self: center; font-size: 12.5px; color: var(--muted); background: var(--bg); border: 1px dashed var(--line); border-radius: 999px; padding: 4px 12px; text-align: center; }
+.new-chat { margin: 0 12px 8px; align-self: flex-start; color: var(--muted); }
 .examples { display: flex; flex-direction: column; gap: 8px; }
 .examples button { text-align: left; font-size: 14px; color: var(--muted); }
 .composer { border-top: 1px solid var(--line); padding: 12px; display: flex; gap: 8px; align-items: flex-end; }

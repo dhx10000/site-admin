@@ -8,7 +8,11 @@ export type ChatTurn = {role: 'user' | 'assistant'; content: string}
 
 export type AgentEvent =
   | {type: 'text'; text: string}
-  | {type: 'tool'; action: 'list' | 'read' | 'edit' | 'write' | 'delete' | 'replace_everywhere'; path?: string}
+  | {
+      type: 'tool'
+      action: 'list' | 'read' | 'edit' | 'write' | 'delete' | 'replace_everywhere'
+      path?: string
+    }
   | {type: 'saved'; sha: string; files: string[]}
 
 const TEXT_EXT = /\.(html?|css|js|mjs|json|txt|md|svg|xml|csv|webmanifest)$/i
@@ -67,7 +71,9 @@ class Workspace {
 }
 
 const clean = (path: unknown) => {
-  const p = String(path ?? '').trim().replace(/^\/+/, '')
+  const p = String(path ?? '')
+    .trim()
+    .replace(/^\/+/, '')
   if (!p || p.includes('..') || p.startsWith('.git/') || p.startsWith('.github/')) {
     throw new Error(`Not allowed: ${String(path)}`)
   }
@@ -83,7 +89,13 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: 'read_file',
     description: 'Read a text file of the website (HTML, CSS, JS, SVG, JSON, Markdown).',
-    input_schema: {type: 'object', properties: {path: {type: 'string', description: 'e.g. contact/index.html'}}, required: ['path']},
+    input_schema: {
+      type: 'object',
+      properties: {
+        path: {type: 'string', description: 'e.g. contact/index.html'},
+      },
+      required: ['path'],
+    },
   },
   {
     name: 'edit_file',
@@ -91,14 +103,22 @@ const TOOLS: Anthropic.Tool[] = [
       'Replace one exact piece of text in a file. old_text must occur exactly once (include surrounding lines to make it unique).',
     input_schema: {
       type: 'object',
-      properties: {path: {type: 'string'}, old_text: {type: 'string'}, new_text: {type: 'string'}},
+      properties: {
+        path: {type: 'string'},
+        old_text: {type: 'string'},
+        new_text: {type: 'string'},
+      },
       required: ['path', 'old_text', 'new_text'],
     },
   },
   {
     name: 'write_file',
     description: 'Create a new text file, or replace a whole file. Prefer edit_file for small changes.',
-    input_schema: {type: 'object', properties: {path: {type: 'string'}, content: {type: 'string'}}, required: ['path', 'content']},
+    input_schema: {
+      type: 'object',
+      properties: {path: {type: 'string'}, content: {type: 'string'}},
+      required: ['path', 'content'],
+    },
   },
   {
     name: 'replace_everywhere',
@@ -106,14 +126,22 @@ const TOOLS: Anthropic.Tool[] = [
       'Replace an exact piece of text in every file with the given extension (default .html). Use it for the header, menu and footer, which repeat on every page. Returns how many files changed.',
     input_schema: {
       type: 'object',
-      properties: {old_text: {type: 'string'}, new_text: {type: 'string'}, extension: {type: 'string', description: 'e.g. .html'}},
+      properties: {
+        old_text: {type: 'string'},
+        new_text: {type: 'string'},
+        extension: {type: 'string', description: 'e.g. .html'},
+      },
       required: ['old_text', 'new_text'],
     },
   },
   {
     name: 'delete_file',
     description: 'Delete a file. Only when the owner clearly asked to remove a page or file.',
-    input_schema: {type: 'object', properties: {path: {type: 'string'}}, required: ['path']},
+    input_schema: {
+      type: 'object',
+      properties: {path: {type: 'string'}},
+      required: ['path'],
+    },
   },
 ]
 
@@ -133,9 +161,13 @@ async function runTool(ws: Workspace, name: string, input: Record<string, unknow
       const oldText = String(input.old_text ?? '')
       const text = await ws.read(path)
       const count = oldText ? text.split(oldText).length - 1 : 0
-      if (count !== 1) return `Error: old_text found ${count} times in ${path}; it must occur exactly once. Read the file and quote it exactly.`
+      if (count !== 1)
+        return `Error: old_text found ${count} times in ${path}; it must occur exactly once. Read the file and quote it exactly.`
       emit({type: 'tool', action: 'edit', path})
-      ws.write(path, text.replace(oldText, () => String(input.new_text ?? '')))
+      ws.write(
+        path,
+        text.replace(oldText, () => String(input.new_text ?? '')),
+      )
       return `Edited ${path}.`
     }
     case 'write_file': {
@@ -172,17 +204,21 @@ async function runTool(ws: Workspace, name: string, input: Record<string, unknow
   }
 }
 
-function systemPrompt(customer: Customer, files: string[], rules: string | null, pagePath: string) {
+const LANGUAGE_NAMES: Record<string, string> = {en: 'English', pl: 'Polish'}
+
+function systemPrompt(customer: Customer, files: string[], rules: string | null, pagePath: string, uiLang: string) {
   const pageFile = pagePath === '/' ? 'index.html' : `${pagePath.replace(/^\/|\/$/g, '')}/index.html`
   return [
     `You edit the website of "${customer.name}" for its owner, who is not a developer. They see the site next to this chat and publish your changes themselves with a Publish button.`,
     '',
     'How to work:',
     '- Make the change the owner asks for, directly in the files, using the tools. Read a file before editing it.',
-    '- Keep the existing design: reuse the site\'s CSS classes and colours. The result must look finished and professional.',
+    "- Keep the existing design: reuse the site's CSS classes and colours. The result must look finished and professional.",
     '- Change only what was asked. If the request is unclear or could break the site, ask one short question instead.',
     '- If something cannot be done on a static website (sending emails from a form, payments, logins, databases), say so plainly and suggest what the developer can do.',
-    '- Reply in the language the owner writes in. Use plain words, no code, no file names unless they help. One to three short sentences: what you changed and where to look.',
+    `- Reply in the language of the owner's LATEST message, whatever language earlier messages used. If that is unclear, reply in ${LANGUAGE_NAMES[uiLang] ?? 'English'}. Use plain words, no code, no file names unless they help. One to three short sentences: what you changed and where to look.`,
+    "- Act only on the owner's latest message. Earlier messages are context: they were already done, or the owner removed them on purpose (with Undo or Discard, shown as editor notes). Never redo an earlier request unless the latest message asks for it. The files as they are now are the truth.",
+    '- If the request looks like it contains a typo that would break something (an email address, a phone number, a link), ask before changing it.',
     '- Never add trackers, analytics, cookies, or scripts, fonts or embeds from other websites: the site is in the EU.',
     '',
     `The owner is looking at the page ${pagePath} (file ${pageFile}). "This page" means that page.`,
@@ -202,21 +238,25 @@ export async function runAgent(opts: {
   history: ChatTurn[]
   message: string
   pagePath: string
+  uiLang: string
   emit: (e: AgentEvent) => void
   signal?: AbortSignal
 }): Promise<string> {
-  const {customer, draftSha, history, message, pagePath, emit, signal} = opts
+  const {customer, draftSha, history, message, pagePath, uiLang, emit, signal} = opts
   const ws = new Workspace(customer.repo, draftSha)
   await ws.load()
   const files = ws.list()
   const rules = files.includes('AGENTS.md') ? await ws.read('AGENTS.md').catch(() => null) : null
 
   const client = new Anthropic({apiKey: anthropicKey(customer)})
-  const messages: Anthropic.MessageParam[] = [
-    ...history.slice(-20).map((t) => ({role: t.role, content: t.content})),
-    {role: 'user', content: message},
-  ]
-  // The API wants the conversation to start with the owner.
+  // Consecutive turns of the same role (e.g. an editor note after the owner's message) are merged,
+  // and the conversation must start with the owner.
+  const messages: Anthropic.MessageParam[] = []
+  for (const turn of [...history.slice(-20), {role: 'user' as const, content: message}]) {
+    const last = messages.at(-1)
+    if (last && last.role === turn.role && typeof last.content === 'string') last.content += `\n\n${turn.content}`
+    else messages.push({role: turn.role, content: turn.content})
+  }
   while (messages.length && messages[0].role !== 'user') messages.shift()
 
   let wroteText = false
@@ -226,7 +266,7 @@ export async function runAgent(opts: {
       {
         model: model(),
         max_tokens: 16000,
-        system: systemPrompt(customer, files, rules, pagePath),
+        system: systemPrompt(customer, files, rules, pagePath, uiLang),
         tools: TOOLS,
         messages,
       },
@@ -255,7 +295,12 @@ export async function runAgent(opts: {
         content = `Error: ${(error as Error).message}`
         isError = true
       }
-      results.push({type: 'tool_result', tool_use_id: block.id, content, is_error: isError})
+      results.push({
+        type: 'tool_result',
+        tool_use_id: block.id,
+        content,
+        is_error: isError,
+      })
     }
     messages.push({role: 'user', content: results})
   }

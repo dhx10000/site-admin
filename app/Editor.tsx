@@ -5,8 +5,19 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 
 import {type Lang, dict} from './i18n'
 
-type Status = {draftSha: string; liveSha: string; unpublished: number; previewToken: string}
-type Message = {role: 'user' | 'assistant'; content: string; activity?: string[]; error?: string}
+type Status = {
+  draftSha: string
+  liveSha: string
+  unpublished: number
+  previewToken: string
+}
+/** 'note' = something the owner did outside the chat (Undo, Discard, Publish), so Claude knows about it. */
+type Message = {
+  role: 'user' | 'assistant' | 'note'
+  content: string
+  activity?: string[]
+  error?: string
+}
 
 const store = {
   get(key: string) {
@@ -24,6 +35,13 @@ const store = {
     }
   },
 }
+
+/** Written in English for Claude; shown translated to the owner. */
+const NOTES = {
+  undo: 'The owner pressed Undo: the most recent change was removed from the draft on purpose.',
+  discard: 'The owner pressed Discard: all unpublished changes were removed on purpose.',
+  publish: 'The owner published the draft: everything above is now live.',
+} as const
 
 function initialLang(): Lang {
   const saved = store.get('lang')
@@ -66,13 +84,16 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
     setFrameSrc(`/preview/${s.previewToken}${path}`)
   }, [])
 
-  const api = useCallback(async (path: string, method: 'GET' | 'POST' = 'POST') => {
-    const res = await fetch(path, {method})
-    const data = await res.json()
-    if (res.status === 401) router.push('/login')
-    if (!res.ok) throw new Error(data.error ?? 'server-error')
-    return data as Status & {published?: boolean}
-  }, [router])
+  const api = useCallback(
+    async (path: string, method: 'GET' | 'POST' = 'POST') => {
+      const res = await fetch(path, {method})
+      const data = await res.json()
+      if (res.status === 401) router.push('/login')
+      if (!res.ok) throw new Error(data.error ?? 'server-error')
+      return data as Status & {published?: boolean}
+    },
+    [router],
+  )
 
   // First load: current draft.
   useEffect(() => {
@@ -113,7 +134,9 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
     setInput('')
     const history = messages
       .filter((m) => !m.error && m.content.trim())
-      .map(({role, content}) => ({role, content}))
+      .map(({role, content}) =>
+        role === 'note' ? {role: 'user' as const, content: `[Editor note: ${content}]`} : {role, content},
+      )
     setMessages((list) => [...list, {role: 'user', content: message}, {role: 'assistant', content: '', activity: []}])
     setBusy(true)
     const controller = new AbortController()
@@ -122,7 +145,12 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({message, history, pagePath: pathRef.current}),
+        body: JSON.stringify({
+          message,
+          history,
+          pagePath: pathRef.current,
+          lang,
+        }),
         signal: controller.signal,
       })
       if (res.status === 401) {
@@ -145,9 +173,15 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
           updateLast((m) => ({...m, content: m.content + event.text}))
         } else if (event.type === 'tool') {
           const label = `${dict[lang].tool[event.action] ?? event.action}${event.path ? ` ${event.path}` : ''}`
-          updateLast((m) => ({...m, activity: [...(m.activity ?? []), label]}))
+          updateLast((m) => ({
+            ...m,
+            activity: [...(m.activity ?? []), label],
+          }))
         } else if (event.type === 'saved') {
-          updateLast((m) => ({...m, activity: [...(m.activity ?? []), dict[lang].saved(event.files.length)]}))
+          updateLast((m) => ({
+            ...m,
+            activity: [...(m.activity ?? []), dict[lang].saved(event.files.length)],
+          }))
         } else if (event.type === 'done') {
           finished = true
           setStatus(event.status)
@@ -193,6 +227,8 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
       setStatus(s)
       showPreview(s, pathRef.current)
       setNotice(kind === 'publish' && s.published ? t.published : null)
+      // Tell Claude (and show the owner) what happened outside the chat.
+      setMessages((list) => [...list, {role: 'note', content: NOTES[kind]}])
     } catch (error) {
       setNotice(t.errors[(error as Error).message] ?? t.errors['server-error'])
     } finally {
@@ -253,23 +289,38 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
                 ))}
               </div>
             ) : null}
-            {messages.map((m, i) => (
-              <div key={i} className={`msg ${m.role}`}>
-                {m.activity?.length ? (
-                  <ul className="activity">
-                    {m.activity.map((a, j) => (
-                      <li key={j}>{a}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                {m.content ? <div className="text">{m.content}</div> : null}
-                {m.error ? <div className="error">{t.errors[m.error] ?? t.errors['server-error']}</div> : null}
-                {busy && i === messages.length - 1 && m.role === 'assistant' ? (
-                  <div className="working">{t.working}</div>
-                ) : null}
-              </div>
-            ))}
+            {messages.map((m, i) =>
+              m.role === 'note' ? (
+                <div key={i} className="note">
+                  {
+                    t.notes[
+                      (Object.keys(NOTES) as (keyof typeof NOTES)[]).find((k) => NOTES[k] === m.content) ?? 'undo'
+                    ]
+                  }
+                </div>
+              ) : (
+                <div key={i} className={`msg ${m.role}`}>
+                  {m.activity?.length ? (
+                    <ul className="activity">
+                      {m.activity.map((a, j) => (
+                        <li key={j}>{a}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {m.content ? <div className="text">{m.content}</div> : null}
+                  {m.error ? <div className="error">{t.errors[m.error] ?? t.errors['server-error']}</div> : null}
+                  {busy && i === messages.length - 1 && m.role === 'assistant' ? (
+                    <div className="working">{t.working}</div>
+                  ) : null}
+                </div>
+              ),
+            )}
           </div>
+          {messages.length ? (
+            <button className="ghost small new-chat" onClick={() => setMessages([])} disabled={busy}>
+              {t.newChat}
+            </button>
+          ) : null}
           <form
             className="composer"
             onSubmit={(e) => {
@@ -315,12 +366,7 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
             </button>
           </div>
           {frameSrc ? (
-            <iframe
-              ref={frameRef}
-              src={frameSrc}
-              title="Preview"
-              sandbox="allow-scripts allow-forms allow-popups"
-            />
+            <iframe ref={frameRef} src={frameSrc} title="Preview" sandbox="allow-scripts allow-forms allow-popups" />
           ) : (
             <div className="loading">…</div>
           )}

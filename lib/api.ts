@@ -11,6 +11,9 @@ export async function withCustomer(handler: (c: Customer) => Promise<unknown>) {
   } catch (error) {
     console.error(error)
     const message = (error as Error).message
-    return Response.json({error: message === 'merge-conflict' ? 'merge-conflict' : 'server-error', detail: message}, {status: 500})
+    return Response.json(
+      {error: message === 'merge-conflict' ? 'merge-conflict' : 'server-error', detail: message},
+      {status: 500},
+    )
   }
 }
