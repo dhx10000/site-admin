@@ -42,6 +42,7 @@ const en = {
     'ai-key': 'The AI service is not set up for this site yet. Please contact your developer.',
     'merge-conflict': 'The site was changed by your developer at the same time. Please contact them to publish.',
     'not-logged-in': 'Your session ended. Please sign in again.',
+    interrupted: 'The connection was interrupted before I finished. Please try again; anything already saved is in the preview.',
   } as Record<string, string>,
 }
 
@@ -90,6 +91,7 @@ const pl: Dict = {
     'ai-key': 'Usługa AI nie jest jeszcze skonfigurowana dla tej strony. Skontaktuj się ze swoim deweloperem.',
     'merge-conflict': 'Twój deweloper zmienił stronę w tym samym czasie. Skontaktuj się z nim, aby opublikować.',
     'not-logged-in': 'Sesja wygasła. Zaloguj się ponownie.',
+    interrupted: 'Połączenie zostało przerwane, zanim skończyłem. Spróbuj ponownie; to, co już zapisałem, widać w podglądzie.',
   },
 }
 

@@ -133,29 +133,48 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
+      let finished = false
+      const handle = (line: string) => {
+        let event
+        try {
+          event = JSON.parse(line)
+        } catch {
+          return // not one of our events, e.g. a platform error page
+        }
+        if (event.type === 'text') {
+          updateLast((m) => ({...m, content: m.content + event.text}))
+        } else if (event.type === 'tool') {
+          const label = `${dict[lang].tool[event.action] ?? event.action}${event.path ? ` ${event.path}` : ''}`
+          updateLast((m) => ({...m, activity: [...(m.activity ?? []), label]}))
+        } else if (event.type === 'saved') {
+          updateLast((m) => ({...m, activity: [...(m.activity ?? []), dict[lang].saved(event.files.length)]}))
+        } else if (event.type === 'done') {
+          finished = true
+          setStatus(event.status)
+          showPreview(event.status, pathRef.current)
+        } else if (event.type === 'error') {
+          finished = true
+          updateLast((m) => ({...m, error: event.error}))
+        }
+      }
       for (;;) {
         const {done, value} = await reader.read()
         if (done) break
         buffer += decoder.decode(value, {stream: true})
         const lines = buffer.split('\n')
         buffer = lines.pop() ?? ''
-        for (const line of lines) {
-          if (!line.trim()) continue
-          const event = JSON.parse(line)
-          if (event.type === 'text') {
-            updateLast((m) => ({...m, content: m.content + event.text}))
-          } else if (event.type === 'tool') {
-            const label = `${dict[lang].tool[event.action] ?? event.action}${event.path ? ` ${event.path}` : ''}`
-            updateLast((m) => ({...m, activity: [...(m.activity ?? []), label]}))
-          } else if (event.type === 'saved') {
-            updateLast((m) => ({...m, activity: [...(m.activity ?? []), dict[lang].saved(event.files.length)]}))
-          } else if (event.type === 'done') {
-            setStatus(event.status)
-            showPreview(event.status, pathRef.current)
-          } else if (event.type === 'error') {
-            updateLast((m) => ({...m, error: event.error}))
-          }
-        }
+        for (const line of lines) if (line.trim()) handle(line)
+      }
+      if (buffer.trim()) handle(buffer)
+      // The connection ended without a result (e.g. the server stopped): say so instead of showing nothing.
+      if (!finished) {
+        updateLast((m) => ({...m, error: 'interrupted'}))
+        api('/api/status', 'GET')
+          .then((s) => {
+            setStatus(s)
+            showPreview(s, pathRef.current)
+          })
+          .catch(() => {})
       }
     } catch (error) {
       if ((error as Error).name !== 'AbortError') updateLast((m) => ({...m, error: 'server-error'}))
