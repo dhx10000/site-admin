@@ -1,6 +1,6 @@
 import 'server-only'
 
-import {githubToken} from './config'
+import {githubTokenFor} from './config'
 
 /** Minimal GitHub REST client for the Git Data API (refs, trees, blobs, commits). */
 
@@ -16,12 +16,19 @@ export class GitHubError extends Error {
 /** GITHUB_API_URL: only for GitHub Enterprise or tests. */
 const apiBase = () => process.env.GITHUB_API_URL || 'https://api.github.com'
 
+/** Every call is for one repository (/repos/<owner>/<name>/…), which decides the token. */
+function tokenForPath(path: string) {
+  const match = /^\/repos\/([^/]+\/[^/]+)\//.exec(path)
+  if (!match) throw new Error(`Not a repository path: ${path}`)
+  return githubTokenFor(match[1])
+}
+
 async function gh<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     ...init,
     headers: {
       Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${githubToken()}`,
+      Authorization: `Bearer ${tokenForPath(path)}`,
       'X-GitHub-Api-Version': '2022-11-28',
       'Content-Type': 'application/json',
       ...init.headers,
@@ -147,7 +154,7 @@ export async function merge(repo: string, base: string, head: string, message: s
     method: 'POST',
     headers: {
       Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${githubToken()}`,
+      Authorization: `Bearer ${githubTokenFor(repo)}`,
       'X-GitHub-Api-Version': '2022-11-28',
       'Content-Type': 'application/json',
     },

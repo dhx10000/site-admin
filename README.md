@@ -38,6 +38,7 @@ Rules for Claude come from two places: the built-in rules in `lib/agent.ts` (kee
 - `id`: short, letters and digits only. `branch`: the branch Vercel deploys (default `main`).
 - `passwordHash`: run `npm run hash-password -- "their password"` and paste the output.
 - `anthropicKeyEnv` (optional): the name of another environment variable holding this customer's own Anthropic key, so the usage is billed to them.
+- `githubTokenEnv` (optional): the name of another environment variable holding a GitHub token for this customer's repository. Use it when the site belongs to another developer's GitHub account: they create a fine-grained token (only that repository, **Contents: Read and write**), and the editor's changes are saved under their name, so their Vercel team deploys them.
 
 ### Adding a customer
 
@@ -47,6 +48,12 @@ Rules for Claude come from two places: the built-in rules in `lib/agent.ts` (kee
 4. Add them to `CUSTOMERS` (and their key variable, if any), then redeploy this project.
 
 Vercel only deploys commits whose author is a member of the Vercel team. Commits made by the editor are authored by the owner of `GITHUB_TOKEN`, so that person must be a member of the team that hosts the customer's site.
+
+## How we release
+
+- `dev` is the workshop: new features are built and tested there, against the test site. Vercel gives the `dev` branch its own preview address.
+- `main` is what customers use. When a feature works on `dev`, merge `dev` into `main` and Vercel deploys it.
+- Keep real customers out of the Preview environment's `CUSTOMERS` variable, so testing on `dev` can never touch a real site.
 
 ## Develop
 
