@@ -86,3 +86,7 @@ On the admin page: **Add a customer** checks the repository, branch, GitHub toke
 Keys typed on the admin page are stored encrypted with a key derived from `SESSION_SECRET` and are only shown as their last 4 characters. If `SESSION_SECRET` changes, enter the keys again.
 
 Data in the database is separated by Vercel environment: Preview deployments never see Production's customers or staff. Customers in the `CUSTOMERS` variable still work and show as read-only.
+
+## When the AI allowance is used up
+
+Give each customer an Anthropic Console workspace with a monthly spend limit. When the limit is reached (or the account has a billing problem), the editor tells the owner that this month's AI allowance is used up, that the published site is not affected, and whom to contact: the `SUPPORT_CONTACT` variable (for example `Anna Nowak, anna@studio.pl, +48 600 000 000`), or "your website developer" if it is not set. The server log line starts with `AI service refused (ai-allowance)`.

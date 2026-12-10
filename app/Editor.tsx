@@ -91,7 +91,15 @@ function savedMessages(key: string): Message[] {
 }
 
 /** Rendered in the browser only (see EditorLoader), so it can read localStorage while starting. */
-export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: string | null}) {
+export default function Editor({
+  siteName,
+  liveUrl,
+  contact,
+}: {
+  siteName: string
+  liveUrl: string | null
+  contact: string | null
+}) {
   const router = useRouter()
   const chatKey = `chat:${siteName}`
   const [lang, setLang] = useState<Lang>(initialLang)
@@ -462,7 +470,11 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
                       ))}
                     </div>
                   ) : null}
-                  {m.error ? <div className="error">{t.errors[m.error] ?? t.errors['server-error']}</div> : null}
+                  {m.error ? (
+                    <div className="error">
+                      {(t.errors[m.error] ?? t.errors['server-error']).replace('{contact}', contact ?? t.yourDeveloper)}
+                    </div>
+                  ) : null}
                   {busy && i === messages.length - 1 && m.role === 'assistant' ? (
                     <div className="working">{t.working}</div>
                   ) : null}

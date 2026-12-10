@@ -53,12 +53,9 @@ export async function POST(request: Request) {
         })
         send({type: 'done', status: await draftStatus(customer)})
       } catch (error) {
-        console.error(error)
-        const text = (error as Error).message ?? ''
-        send({
-          type: 'error',
-          error: /api[_ ]key|authentication|401/i.test(text) ? 'ai-key' : 'server-error',
-        })
+        const reason = aiErrorReason(error)
+        console.error(reason === 'server-error' ? error : `AI service refused (${reason}): ${(error as Error).message}`)
+        send({type: 'error', error: reason})
       } finally {
         controller.close()
       }
@@ -70,4 +67,21 @@ export async function POST(request: Request) {
       'Cache-Control': 'no-store',
     },
   })
+}
+
+/**
+ * What the owner is told when the AI service refuses (see https://platform.claude.com/docs/en/api/errors):
+ * - 'ai-allowance': a spend limit was reached (400 for limits set on the workspace or organization,
+ *   429 with enforced_spend_limit_reached for the account's monthly cap) or billing needs attention (402);
+ * - 'ai-key': the key is wrong, revoked or not allowed (401, 403).
+ */
+function aiErrorReason(error: unknown): string {
+  const e = error as {status?: number; message?: string; error?: {error?: {details?: {error_code?: string}}}}
+  const message = e?.message ?? ''
+  if (e?.status === 402) return 'ai-allowance'
+  if (e?.status === 400 && /usage limit/i.test(message)) return 'ai-allowance'
+  if (e?.status === 429 && e.error?.error?.details?.error_code === 'enforced_spend_limit_reached') return 'ai-allowance'
+  if (e?.status === 401 || e?.status === 403) return 'ai-key'
+  if (/api[_ ]key|authentication/i.test(message)) return 'ai-key'
+  return 'server-error'
 }

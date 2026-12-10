@@ -24,6 +24,7 @@ const en = {
   youAreOn: 'You are on',
   reload: 'Reload preview',
   newChat: 'Start a new conversation',
+  yourDeveloper: 'your website developer',
   addImage: 'Add an image',
   removeImage: 'Remove image',
   uploaded: 'Uploaded',
@@ -59,7 +60,9 @@ const en = {
   saved: (n: number) => (n === 1 ? 'Saved 1 file' : `Saved ${n} files`),
   errors: {
     'server-error': 'Something went wrong. Please try again in a moment.',
-    'ai-key': 'The AI service is not set up for this site yet. Please contact your developer.',
+    'ai-key': 'The AI service is not set up for this site yet. Please contact {contact}.',
+    'ai-allowance':
+      'This month’s AI allowance for your website is used up, so I can’t make changes right now. Your published site is not affected. Please contact {contact}.',
     'merge-conflict': 'The site was changed by your developer at the same time. Please contact them to publish.',
     'not-logged-in': 'Your session ended. Please sign in again.',
     'bad-image-type': 'Only images can be added (JPG, PNG, WebP, GIF or SVG).',
@@ -101,6 +104,7 @@ const pl: Dict = {
   youAreOn: 'Jesteś na',
   reload: 'Odśwież podgląd',
   newChat: 'Zacznij nową rozmowę',
+  yourDeveloper: 'osoba, która prowadzi Twoją stronę',
   addImage: 'Dodaj zdjęcie',
   removeImage: 'Usuń zdjęcie',
   uploaded: 'Przesłano',
@@ -136,7 +140,9 @@ const pl: Dict = {
   saved: (n: number) => (n === 1 ? 'Zapisano 1 plik' : `Zapisano plików: ${n}`),
   errors: {
     'server-error': 'Coś poszło nie tak. Spróbuj ponownie za chwilę.',
-    'ai-key': 'Usługa AI nie jest jeszcze skonfigurowana dla tej strony. Skontaktuj się ze swoim deweloperem.',
+    'ai-key': 'Usługa AI nie jest jeszcze skonfigurowana dla tej strony. Kontakt: {contact}.',
+    'ai-allowance':
+      'Limit AI dla Twojej strony na ten miesiąc został wykorzystany, więc nie mogę teraz wprowadzać zmian. Opublikowana strona działa normalnie. Kontakt: {contact}.',
     'merge-conflict': 'Twój deweloper zmienił stronę w tym samym czasie. Skontaktuj się z nim, aby opublikować.',
     'not-logged-in': 'Sesja wygasła. Zaloguj się ponownie.',
     'bad-image-type': 'Można dodawać tylko zdjęcia (JPG, PNG, WebP, GIF lub SVG).',
