@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   const pagePath = typeof body.pagePath === 'string' && body.pagePath.startsWith('/') ? body.pagePath : '/'
   const uiLang = body.lang === 'pl' ? 'pl' : 'en'
   const images = (Array.isArray(body.images) ? body.images : []).filter(
-    (p): p is string => typeof p === 'string' && p.startsWith('/images/uploads/'),
+    (p): p is string => typeof p === 'string' && /^\/(images|assets)\/uploads\/[\w.-]+$/.test(p),
   )
 
   const encoder = new TextEncoder()

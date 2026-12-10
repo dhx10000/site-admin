@@ -53,6 +53,11 @@ export async function GET(request: Request, {params}: {params: Promise<{token: s
     const html = injectIntoHead(rewriteRootUrls(data.toString('utf8'), prefix, true), previewReporterScript(prefix))
     return new Response(html, {headers: {...headers, 'Content-Type': type}})
   }
+  if (type.startsWith('application/json')) {
+    // Site data such as an article list holds site paths ("/assets/…", "/blog/…"): point them at the draft.
+    const json = data.toString('utf8').replace(/"\/(?!\/)/g, `"${prefix}/`)
+    return new Response(json, {headers: {...headers, 'Content-Type': type}})
+  }
   if (type.startsWith('text/css')) {
     return new Response(rewriteRootUrls(data.toString('utf8'), prefix, false), {
       headers: {...headers, 'Content-Type': type},

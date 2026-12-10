@@ -45,8 +45,13 @@ export function rewriteRootUrls(text: string, prefix: string, isHtml: boolean): 
 }
 
 /** Script added to every previewed page: tells the editor which page is showing. */
+/**
+ * Tells the editor which page is shown, and points the site's own fetch('/…') calls (e.g. a list of
+ * articles loaded from /baza-wiedzy/articles.json) at the draft. Sending forms does not work in the
+ * preview (the preview only serves files), so a preview never sends real e-mails.
+ */
 export function previewReporterScript(prefix: string) {
-  return `<script>(function(){var p=${JSON.stringify(prefix)};function send(){var path=location.pathname.indexOf(p)===0?location.pathname.slice(p.length)||'/':location.pathname;parent.postMessage({type:'site-preview',path:path,title:document.title},'*')}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',send)}else{send()}})();</script>`
+  return `<script>(function(){var p=${JSON.stringify(prefix)};var f=window.fetch;if(f){window.fetch=function(u,o){if(typeof u==='string'&&u.charAt(0)==='/'&&u.charAt(1)!=='/'&&u.indexOf(p+'/')!==0){u=p+u}return f.call(window,u,o)}}function send(){var path=location.pathname.indexOf(p)===0?location.pathname.slice(p.length)||'/':location.pathname;parent.postMessage({type:'site-preview',path:path,title:document.title},'*')}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',send)}else{send()}})();</script>`
 }
 
 export function injectIntoHead(html: string, snippet: string): string {

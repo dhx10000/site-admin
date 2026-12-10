@@ -9,6 +9,7 @@ import {
   createBranch,
   getBranchSha,
   getCommit,
+  getFiles,
   listCommits,
   merge,
   moveBranch,
@@ -127,7 +128,7 @@ const IMAGE_TYPES: Record<string, string> = {
 }
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
-/** Saves an uploaded image on the draft (images/uploads/…) and returns its site path. */
+/** Saves an uploaded image on the draft (assets/uploads/… or images/uploads/…) and returns its site path. */
 export async function uploadImage(c: Customer, name: string, type: string, data: Buffer) {
   const ext = IMAGE_TYPES[type]
   if (!ext) throw new Error('bad-image-type')
@@ -145,8 +146,11 @@ export async function uploadImage(c: Customer, name: string, type: string, data:
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
       .slice(0, 40) || 'image'
-  const path = `images/uploads/${base}-${Date.now().toString(36)}.${ext}`
+  // Next to the site's own images: assets/ if it has that folder, else images/.
   const status = await draftStatus(c)
+  const files = await getFiles(c.repo, status.draftSha)
+  const folder = files.some((f) => f.path.startsWith('assets/')) ? 'assets/uploads' : 'images/uploads'
+  const path = `${folder}/${base}-${Date.now().toString(36)}.${ext}`
   const commit = await commitFiles(c.repo, status.draftSha, new Map([[path, data]]), `Upload image ${path}`)
   await moveBranch(c.repo, DRAFT_BRANCH, commit)
   return {path: `/${path}`, status: await draftStatus(c)}

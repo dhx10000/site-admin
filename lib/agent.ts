@@ -70,11 +70,27 @@ class Workspace {
   }
 
   write(path: string, content: string) {
+    guardWrite(path)
     this.changes.set(path, content)
   }
 
   remove(path: string) {
+    guardWrite(path)
     this.changes.set(path, null)
+  }
+}
+
+/**
+ * Files the developer looks after: server code (Vercel functions in api/), Vercel and Git settings,
+ * and the site's rules for this editor. Claude may read them, never change them.
+ */
+const DEVELOPER_FILES = /^(api\/|vercel\.json$|\.gitignore$|\.vercelignore$|AGENTS\.md$|package(-lock)?\.json$)/i
+
+function guardWrite(path: string) {
+  if (DEVELOPER_FILES.test(path)) {
+    throw new Error(
+      `${path} is looked after by the website developer and cannot be changed here. Tell the owner that this part needs the developer.`,
+    )
   }
 }
 
@@ -166,6 +182,7 @@ async function runTool(ws: Workspace, name: string, input: Record<string, unknow
     }
     case 'edit_file': {
       const path = clean(input.path)
+      guardWrite(path)
       const oldText = String(input.old_text ?? '')
       const text = await ws.read(path)
       const count = oldText ? text.split(oldText).length - 1 : 0
@@ -180,6 +197,7 @@ async function runTool(ws: Workspace, name: string, input: Record<string, unknow
     }
     case 'write_file': {
       const path = clean(input.path)
+      guardWrite(path)
       if (!TEXT_EXT.test(path)) return 'Error: only text files (html, css, js, svg, json, md, txt, xml) can be written.'
       emit({type: 'tool', action: 'write', path})
       ws.write(path, String(input.content ?? ''))
@@ -191,7 +209,7 @@ async function runTool(ws: Workspace, name: string, input: Record<string, unknow
       const ext = String(input.extension || '.html')
       emit({type: 'tool', action: 'replace_everywhere'})
       const changed: string[] = []
-      for (const path of ws.list().filter((p) => p.endsWith(ext))) {
+      for (const path of ws.list().filter((p) => p.endsWith(ext) && !DEVELOPER_FILES.test(p))) {
         const text = await ws.read(path)
         if (text.includes(oldText)) {
           ws.write(path, text.split(oldText).join(String(input.new_text ?? '')))
@@ -202,6 +220,7 @@ async function runTool(ws: Workspace, name: string, input: Record<string, unknow
     }
     case 'delete_file': {
       const path = clean(input.path)
+      guardWrite(path)
       if (!ws.exists(path)) return `Error: ${path} does not exist.`
       emit({type: 'tool', action: 'delete', path})
       ws.remove(path)
@@ -228,6 +247,7 @@ function systemPrompt(customer: Customer, files: string[], rules: string | null,
     "- Act only on the owner's latest message. Earlier messages are context: they were already done, or the owner removed them on purpose (with Undo or Discard, shown as editor notes). Never redo an earlier request unless the latest message asks for it. The files as they are now are the truth.",
     '- If the request looks like it contains a typo that would break something (an email address, a phone number, a link), ask before changing it.',
     '- Never add trackers, analytics, cookies, or scripts, fonts or embeds from other websites: the site is in the EU.',
+    '- Files in api/ (server code, e.g. sending the contact form), vercel.json, .gitignore, package.json and AGENTS.md belong to the website developer: you may read them, but not change them. If a request needs them (for example a different address for form e-mails), say kindly that the developer will do it, and do the rest.',
     '',
     `The owner is looking at the page ${pagePath} (file ${pageFile}). "This page" means that page.`,
     '',
