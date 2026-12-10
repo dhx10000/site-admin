@@ -15,6 +15,14 @@ export type AgentEvent =
     }
   | {type: 'saved'; sha: string; files: string[]}
 
+const IMAGE_MEDIA: Record<string, 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+}
+
 const TEXT_EXT = /\.(html?|css|js|mjs|json|txt|md|svg|xml|csv|webmanifest)$/i
 const MAX_READ = 200_000
 const MAX_STEPS = 40
@@ -239,10 +247,12 @@ export async function runAgent(opts: {
   message: string
   pagePath: string
   uiLang: string
+  /** Site paths of images the owner attached to this message (already saved on the draft). */
+  images?: string[]
   emit: (e: AgentEvent) => void
   signal?: AbortSignal
 }): Promise<string> {
-  const {customer, draftSha, history, message, pagePath, uiLang, emit, signal} = opts
+  const {customer, draftSha, history, message, pagePath, uiLang, images = [], emit, signal} = opts
   const ws = new Workspace(customer.repo, draftSha)
   await ws.load()
   const files = ws.list()
@@ -258,6 +268,24 @@ export async function runAgent(opts: {
     else messages.push({role: turn.role, content: turn.content})
   }
   while (messages.length && messages[0].role !== 'user') messages.shift()
+
+  // Attached images: Claude sees them and knows where they are saved.
+  if (images.length) {
+    const blocks: Anthropic.ContentBlockParam[] = []
+    for (const sitePath of images.slice(0, 6)) {
+      const entry = (await getFiles(customer.repo, draftSha)).find((f) => `/${f.path}` === sitePath)
+      const type = IMAGE_MEDIA[sitePath.split('.').pop()?.toLowerCase() ?? '']
+      if (!entry || !type) continue
+      const data = (await getBlob(customer.repo, entry.sha)).toString('base64')
+      blocks.push({type: 'image', source: {type: 'base64', media_type: type, data}})
+    }
+    const last = messages.at(-1)!
+    const note = `[The owner attached ${images.length === 1 ? 'an image' : 'images'}, already saved in the site at: ${images.join(', ')}. Use these paths in the HTML.]`
+    last.content = [
+      ...blocks,
+      {type: 'text', text: `${typeof last.content === 'string' ? last.content : ''}\n\n${note}`},
+    ]
+  }
 
   let wroteText = false
   for (let step = 0; step < MAX_STEPS; step++) {

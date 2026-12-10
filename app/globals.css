@@ -61,6 +61,22 @@ select { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; ba
 .error { color: var(--error); font-size: 14px; }
 .note { align-self: center; font-size: 12.5px; color: var(--muted); background: var(--bg); border: 1px dashed var(--line); border-radius: 999px; padding: 4px 12px; text-align: center; }
 .new-chat { margin: 0 12px 8px; align-self: flex-start; color: var(--muted); }
+.msg-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 12.5px; opacity: 0.9; }
+.attachments { display: flex; gap: 8px; padding: 8px 12px 0; flex-wrap: wrap; }
+.attachments figure { position: relative; margin: 0; }
+.attachments img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.attachments button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 14px; line-height: 1; }
+.composer .attach { padding: 8px 10px; font-size: 18px; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(20, 22, 30, 0.45); display: grid; place-items: center; z-index: 20; padding: 24px; }
+.modal { background: var(--panel); border-radius: 14px; width: 100%; max-width: 560px; max-height: 80vh; overflow-y: auto; padding: 20px 24px; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; }
+.modal-head h2 { margin: 0; font-size: 19px; }
+.modal-lead { color: var(--muted); font-size: 14px; }
+.versions { list-style: none; margin: 0; padding: 0; }
+.versions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.versions li div { display: flex; flex-direction: column; font-size: 14px; }
+.versions li span { color: var(--muted); }
+.versions em { color: var(--ok); font-size: 13px; font-style: normal; white-space: nowrap; }
 .examples { display: flex; flex-direction: column; gap: 8px; }
 .examples button { text-align: left; font-size: 14px; color: var(--muted); }
 .composer { border-top: 1px solid var(--line); padding: 12px; display: flex; gap: 8px; align-items: flex-end; }

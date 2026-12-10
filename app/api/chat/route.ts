@@ -18,6 +18,7 @@ export async function POST(request: Request) {
     history?: ChatTurn[]
     pagePath?: string
     lang?: string
+    images?: string[]
   }
   const message = String(body.message ?? '')
     .trim()
@@ -28,6 +29,9 @@ export async function POST(request: Request) {
     .map((t) => ({role: t.role, content: t.content.slice(0, 8000)}))
   const pagePath = typeof body.pagePath === 'string' && body.pagePath.startsWith('/') ? body.pagePath : '/'
   const uiLang = body.lang === 'pl' ? 'pl' : 'en'
+  const images = (Array.isArray(body.images) ? body.images : []).filter(
+    (p): p is string => typeof p === 'string' && p.startsWith('/images/uploads/'),
+  )
 
   const encoder = new TextEncoder()
   const stream = new ReadableStream({
@@ -43,6 +47,7 @@ export async function POST(request: Request) {
           message,
           pagePath,
           uiLang,
+          images,
           emit: send,
           signal: request.signal,
         })

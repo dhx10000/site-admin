@@ -1,7 +1,18 @@
 import 'server-only'
 
 import {type Customer, DRAFT_BRANCH, liveBranch} from './config'
-import {GitHubError, compare, createBranch, getBranchSha, getCommit, merge, moveBranch} from './github'
+import {
+  GitHubError,
+  commitFiles,
+  commitTree,
+  compare,
+  createBranch,
+  getBranchSha,
+  getCommit,
+  listCommits,
+  merge,
+  moveBranch,
+} from './github'
 import {previewToken} from './preview'
 
 /**
@@ -72,4 +83,71 @@ export async function publish(c: Customer): Promise<DraftStatus & {published: bo
     if (mergeSha) await moveBranch(c.repo, DRAFT_BRANCH, mergeSha)
   }
   return {...(await draftStatus(c)), published: true}
+}
+
+/** Versions that were live, newest first (the commits of the live branch). */
+export async function history(c: Customer) {
+  const commits = await listCommits(c.repo, liveBranch(c))
+  return (
+    commits
+      .map((commit) => ({sha: commit.sha, date: commit.date, title: commit.message.split('\n')[0]}))
+      // An image upload is a step before the change that uses it, not a version the owner chose.
+      .filter((v, i) => i === 0 || !v.title.startsWith('Upload image '))
+  )
+}
+
+/** Puts an earlier version on the draft, as a new change the owner can preview, publish or undo. */
+export async function restore(c: Customer, sha: string): Promise<DraftStatus> {
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('bad-version')
+  const known = await history(c)
+  const version = known.find((v) => v.sha === sha)
+  if (!version) throw new Error('bad-version')
+  const status = await draftStatus(c)
+  const target = await getCommit(c.repo, sha)
+  const head = await getCommit(c.repo, status.draftSha)
+  if (head.tree.sha !== target.tree.sha) {
+    const day = version.date.slice(0, 10)
+    const commit = await commitTree(
+      c.repo,
+      status.draftSha,
+      target.tree.sha,
+      `Restore the version from ${day}: ${version.title}`,
+    )
+    await moveBranch(c.repo, DRAFT_BRANCH, commit)
+  }
+  return draftStatus(c)
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+}
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
+
+/** Saves an uploaded image on the draft (images/uploads/…) and returns its site path. */
+export async function uploadImage(c: Customer, name: string, type: string, data: Buffer) {
+  const ext = IMAGE_TYPES[type]
+  if (!ext) throw new Error('bad-image-type')
+  if (data.length > MAX_IMAGE_BYTES) throw new Error('image-too-large')
+  // An SVG can carry code that would run on the live site: refuse those instead of trying to clean them.
+  if (ext === 'svg' && /<script|<foreignObject|\son\w+\s*=|javascript:|<!ENTITY/i.test(data.toString('utf8'))) {
+    throw new Error('bad-image-type')
+  }
+  const base =
+    name
+      .replace(/\.[^.]+$/, '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'image'
+  const path = `images/uploads/${base}-${Date.now().toString(36)}.${ext}`
+  const status = await draftStatus(c)
+  const commit = await commitFiles(c.repo, status.draftSha, new Map([[path, data]]), `Upload image ${path}`)
+  await moveBranch(c.repo, DRAFT_BRANCH, commit)
+  return {path: `/${path}`, status: await draftStatus(c)}
 }

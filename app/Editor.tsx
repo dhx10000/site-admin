@@ -3,7 +3,7 @@
 import {useRouter} from 'next/navigation'
 import {useCallback, useEffect, useRef, useState} from 'react'
 
-import {type Lang, dict} from './i18n'
+import {type Dict, type Lang, dict} from './i18n'
 
 type Status = {
   draftSha: string
@@ -11,13 +11,25 @@ type Status = {
   unpublished: number
   previewToken: string
 }
-/** 'note' = something the owner did outside the chat (Undo, Discard, Publish), so Claude knows about it. */
+type NoteKind = 'undo' | 'discard' | 'publish' | 'restore'
+type Version = {sha: string; date: string; title: string}
+
+/**
+ * 'note' = something the owner did outside the chat (Undo, Discard, Publish, Restore), so Claude knows about it.
+ * `content` is written in English for Claude; the owner sees `kind` translated.
+ */
 type Message = {
   role: 'user' | 'assistant' | 'note'
   content: string
+  kind?: NoteKind
+  arg?: string
+  /** Site paths of images attached to a user message. */
+  images?: string[]
   activity?: string[]
   error?: string
 }
+
+type Attachment = {name: string; blob: Blob; url: string}
 
 const store = {
   get(key: string) {
@@ -36,12 +48,33 @@ const store = {
   },
 }
 
-/** Written in English for Claude; shown translated to the owner. */
-const NOTES = {
-  undo: 'The owner pressed Undo: the most recent change was removed from the draft on purpose.',
-  discard: 'The owner pressed Discard: all unpublished changes were removed on purpose.',
-  publish: 'The owner published the draft: everything above is now live.',
-} as const
+const NOTES: Record<NoteKind, (arg?: string) => string> = {
+  undo: () => 'The owner pressed Undo: the most recent change was removed from the draft on purpose.',
+  discard: () => 'The owner pressed Discard: all unpublished changes were removed on purpose.',
+  publish: () => 'The owner published the draft: everything above is now live.',
+  restore: (arg) =>
+    `The owner restored an earlier published version (${arg}) as a draft change; the files now match that version.`,
+}
+
+const MAX_SIDE = 2000
+const MAX_BYTES = 4 * 1024 * 1024
+
+/** Shrinks big photos in the browser before uploading (smaller site, and Vercel accepts at most 4.5 MB). */
+async function prepareImage(file: File): Promise<{name: string; blob: Blob}> {
+  if (file.type === 'image/gif' || file.type === 'image/svg+xml') return {name: file.name, blob: file}
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+  if (scale === 1 && file.size < 1.5 * 1024 * 1024) return {name: file.name, blob: file}
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  // PNGs may be logos with transparency: WebP keeps it; photos become JPEG.
+  const type = file.type === 'image/png' ? 'image/webp' : 'image/jpeg'
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85))
+  if (!blob) return {name: file.name, blob: file}
+  return {name: file.name.replace(/\.[^.]+$/, '') + (type === 'image/webp' ? '.webp' : '.jpg'), blob}
+}
 
 function initialLang(): Lang {
   const saved = store.get('lang')
@@ -69,7 +102,13 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
   const [messages, setMessages] = useState<Message[]>(() => savedMessages(chatKey))
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
+  // Kept as a function of the texts, so it follows a language switch.
+  const [notice, setNotice] = useState<((d: Dict) => string) | null>(null)
+  const say = (fn: ((d: Dict) => string) | null) => setNotice(() => fn)
+  const sayError = (code: string) => say((d) => d.errors[code] ?? d.errors['server-error'])
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [versions, setVersions] = useState<Version[] | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -85,12 +124,16 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
   }, [])
 
   const api = useCallback(
-    async (path: string, method: 'GET' | 'POST' = 'POST') => {
-      const res = await fetch(path, {method})
-      const data = await res.json()
+    async <T = Status & {published?: boolean},>(path: string, method: 'GET' | 'POST' = 'POST', body?: BodyInit) => {
+      const res = await fetch(path, {
+        method,
+        body,
+        headers: typeof body === 'string' ? {'Content-Type': 'application/json'} : undefined,
+      })
+      const data = await res.json().catch(() => ({error: 'server-error'}))
       if (res.status === 401) router.push('/login')
       if (!res.ok) throw new Error(data.error ?? 'server-error')
-      return data as Status & {published?: boolean}
+      return data as T
     },
     [router],
   )
@@ -102,7 +145,7 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
         setStatus(s)
         showPreview(s, '/')
       })
-      .catch(() => setNotice(dict.en.errors['server-error']))
+      .catch(() => setNotice(() => (d: Dict) => d.errors['server-error']))
   }, [api, showPreview])
 
   // The preview page tells us where the owner has navigated.
@@ -130,18 +173,36 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
   async function send(text: string) {
     const message = text.trim()
     if (!message || busy) return
-    setNotice(null)
+    say(null)
     setInput('')
+    const files = attachments
+    setAttachments([])
     const history = messages
       .filter((m) => !m.error && m.content.trim())
-      .map(({role, content}) =>
-        role === 'note' ? {role: 'user' as const, content: `[Editor note: ${content}]`} : {role, content},
+      .map(({role, content, images}) =>
+        role === 'note'
+          ? {role: 'user' as const, content: `[Editor note: ${content}]`}
+          : {role, content: images?.length ? `${content}\n[Attached images: ${images.join(', ')}]` : content},
       )
     setMessages((list) => [...list, {role: 'user', content: message}, {role: 'assistant', content: '', activity: []}])
     setBusy(true)
     const controller = new AbortController()
     abortRef.current = controller
     try {
+      // Images are saved on the draft first, one by one; then Claude gets their paths.
+      const images: string[] = []
+      for (const file of files) {
+        const form = new FormData()
+        form.append('file', file.blob, file.name)
+        const uploaded = await api<{path: string; status: Status}>('/api/upload', 'POST', form)
+        images.push(uploaded.path)
+        setStatus(uploaded.status)
+        updateLast((m) => ({...m, activity: [...(m.activity ?? []), `${dict[lang].uploaded} ${file.name}`]}))
+        URL.revokeObjectURL(file.url)
+      }
+      if (images.length) {
+        setMessages((list) => list.map((m, i) => (i === list.length - 2 ? {...m, images} : m)))
+      }
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -150,6 +211,7 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
           history,
           pagePath: pathRef.current,
           lang,
+          images,
         }),
         signal: controller.signal,
       })
@@ -211,9 +273,63 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
           .catch(() => {})
       }
     } catch (error) {
-      if ((error as Error).name !== 'AbortError') updateLast((m) => ({...m, error: 'server-error'}))
+      const name = (error as Error).name
+      const code = (error as Error).message
+      if (name !== 'AbortError') {
+        updateLast((m) => ({...m, error: dict[lang].errors[code] ? code : 'server-error'}))
+      }
     } finally {
       abortRef.current = null
+      setBusy(false)
+    }
+  }
+
+  async function addFiles(list: FileList | null) {
+    if (!list) return
+    for (const file of Array.from(list).slice(0, 6)) {
+      if (!file.type.startsWith('image/')) {
+        sayError('bad-image-type')
+        continue
+      }
+      const prepared = await prepareImage(file).catch(() => ({name: file.name, blob: file as Blob}))
+      if (prepared.blob.size > MAX_BYTES) {
+        sayError('image-too-large')
+        continue
+      }
+      setAttachments((a) => [...a, {...prepared, url: URL.createObjectURL(prepared.blob)}])
+    }
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  async function openHistory() {
+    setVersions([])
+    try {
+      setVersions(await api<Version[]>('/api/history', 'GET'))
+    } catch {
+      setVersions(null)
+      sayError('server-error')
+    }
+  }
+
+  const formatDate = (iso: string) =>
+    new Date(iso).toLocaleString(lang === 'pl' ? 'pl-PL' : 'en-GB', {dateStyle: 'medium', timeStyle: 'short'})
+
+  async function restoreVersion(v: Version) {
+    if (!window.confirm(t.restoreConfirm(formatDate(v.date)))) return
+    setVersions(null)
+    setBusy(true)
+    try {
+      const s = await api('/api/restore', 'POST', JSON.stringify({sha: v.sha}))
+      setStatus(s)
+      showPreview(s, pathRef.current)
+      const arg = `${formatDate(v.date)}`
+      setMessages((list) => [
+        ...list,
+        {role: 'note', kind: 'restore', arg, content: NOTES.restore(`${v.date}: ${v.title}`)},
+      ])
+    } catch (error) {
+      sayError((error as Error).message)
+    } finally {
       setBusy(false)
     }
   }
@@ -221,16 +337,16 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
   async function action(kind: 'undo' | 'discard' | 'publish') {
     if (kind === 'discard' && !window.confirm(t.discardConfirm)) return
     setBusy(true)
-    setNotice(kind === 'publish' ? t.publishing : null)
+    say(kind === 'publish' ? (d) => d.publishing : null)
     try {
       const s = await api(`/api/${kind}`)
       setStatus(s)
       showPreview(s, pathRef.current)
-      setNotice(kind === 'publish' && s.published ? t.published : null)
+      say(kind === 'publish' && s.published ? (d) => d.published : null)
       // Tell Claude (and show the owner) what happened outside the chat.
-      setMessages((list) => [...list, {role: 'note', content: NOTES[kind]}])
+      setMessages((list) => [...list, {role: 'note', kind, content: NOTES[kind]()}])
     } catch (error) {
-      setNotice(t.errors[(error as Error).message] ?? t.errors['server-error'])
+      sayError((error as Error).message)
     } finally {
       setBusy(false)
     }
@@ -257,6 +373,9 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
           <button className="primary" onClick={() => action('publish')} disabled={busy || !unpublished}>
             {t.publish}
           </button>
+          <button className="ghost" onClick={openHistory} disabled={busy}>
+            {t.history}
+          </button>
           {liveUrl ? (
             <a className="ghost link" href={liveUrl} target="_blank" rel="noreferrer">
               {t.viewLive}
@@ -274,7 +393,39 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
         </div>
       </header>
 
-      {notice ? <div className="notice">{notice}</div> : null}
+      {notice ? <div className="notice">{notice(t)}</div> : null}
+
+      {versions ? (
+        <div className="modal-backdrop" onClick={() => setVersions(null)}>
+          <div className="modal" role="dialog" aria-label={t.historyTitle} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h2>{t.historyTitle}</h2>
+              <button className="ghost small" onClick={() => setVersions(null)}>
+                {t.close}
+              </button>
+            </div>
+            <p className="modal-lead">{t.historyLead}</p>
+            {versions.length === 0 ? <p className="modal-lead">…</p> : null}
+            <ul className="versions">
+              {versions.map((v, i) => (
+                <li key={v.sha}>
+                  <div>
+                    <strong>{formatDate(v.date)}</strong>
+                    <span>{v.title}</span>
+                  </div>
+                  {i === 0 ? (
+                    <em>{t.liveNow}</em>
+                  ) : (
+                    <button className="ghost small" onClick={() => restoreVersion(v)}>
+                      {t.restore}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ) : null}
 
       <div className="workspace">
         <aside className="chat">
@@ -292,11 +443,7 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
             {messages.map((m, i) =>
               m.role === 'note' ? (
                 <div key={i} className="note">
-                  {
-                    t.notes[
-                      (Object.keys(NOTES) as (keyof typeof NOTES)[]).find((k) => NOTES[k] === m.content) ?? 'undo'
-                    ]
-                  }
+                  {m.kind === 'restore' ? t.notes.restore(m.arg ?? '') : t.notes[m.kind ?? 'undo']}
                 </div>
               ) : (
                 <div key={i} className={`msg ${m.role}`}>
@@ -308,6 +455,13 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
                     </ul>
                   ) : null}
                   {m.content ? <div className="text">{m.content}</div> : null}
+                  {m.images?.length ? (
+                    <div className="msg-images">
+                      {m.images.map((p) => (
+                        <span key={p}>🖼 {p.split('/').pop()}</span>
+                      ))}
+                    </div>
+                  ) : null}
                   {m.error ? <div className="error">{t.errors[m.error] ?? t.errors['server-error']}</div> : null}
                   {busy && i === messages.length - 1 && m.role === 'assistant' ? (
                     <div className="working">{t.working}</div>
@@ -321,6 +475,26 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
               {t.newChat}
             </button>
           ) : null}
+          {attachments.length ? (
+            <div className="attachments">
+              {attachments.map((a, i) => (
+                <figure key={a.url}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file */}
+                  <img src={a.url} alt={a.name} />
+                  <button
+                    type="button"
+                    aria-label={t.removeImage}
+                    onClick={() => {
+                      URL.revokeObjectURL(a.url)
+                      setAttachments((list) => list.filter((_, j) => j !== i))
+                    }}
+                  >
+                    ×
+                  </button>
+                </figure>
+              ))}
+            </div>
+          ) : null}
           <form
             className="composer"
             onSubmit={(e) => {
@@ -328,6 +502,24 @@ export default function Editor({siteName, liveUrl}: {siteName: string; liveUrl: 
               send(input)
             }}
           >
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
+              multiple
+              hidden
+              onChange={(e) => addFiles(e.target.files)}
+            />
+            <button
+              type="button"
+              className="ghost attach"
+              title={t.addImage}
+              aria-label={t.addImage}
+              onClick={() => fileRef.current?.click()}
+              disabled={busy || !status}
+            >
+              📎
+            </button>
             <textarea
               value={input}
               placeholder={t.placeholder}

@@ -12,7 +12,7 @@ export default async function LoginPage({searchParams}: {searchParams: Promise<{
     <main className="login">
       <form className="login-card" method="post" action="/api/login">
         <h1>{t.signInTitle}</h1>
-        {error ? <p className="login-error">{t.wrongLogin}</p> : null}
+        {error ? <p className="login-error">{error === 'locked' ? t.lockedLogin : t.wrongLogin}</p> : null}
         <label htmlFor="email">{t.email}</label>
         <input id="email" name="email" type="email" autoComplete="username" required />
         <label htmlFor="password">{t.password}</label>

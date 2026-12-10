@@ -114,7 +114,7 @@ export async function readFileAt(repo: string, commitSha: string, path: string):
 export async function commitFiles(
   repo: string,
   parentSha: string,
-  changes: Map<string, string | null>,
+  changes: Map<string, string | Buffer | null>,
   message: string,
   author?: {name: string; email: string},
 ): Promise<string> {
@@ -124,7 +124,10 @@ export async function commitFiles(
       if (content === null) return {path, mode: '100644', type: 'blob', sha: null}
       const blob = await gh<{sha: string}>(`/repos/${repo}/git/blobs`, {
         method: 'POST',
-        body: JSON.stringify({content: Buffer.from(content, 'utf8').toString('base64'), encoding: 'base64'}),
+        body: JSON.stringify({
+          content: (typeof content === 'string' ? Buffer.from(content, 'utf8') : content).toString('base64'),
+          encoding: 'base64',
+        }),
       })
       return {path, mode: '100644', type: 'blob', sha: blob.sha}
     }),
@@ -165,4 +168,27 @@ export async function merge(repo: string, base: string, head: string, message: s
   if (res.status === 409) throw new GitHubError('merge-conflict', 409)
   if (!res.ok) throw new GitHubError(`GitHub merge: ${res.status} ${await res.text()}`, res.status)
   return ((await res.json()) as {sha: string}).sha
+}
+
+/** A commit whose files are exactly those of `treeSha`, on top of `parentSha` (used to restore a version). */
+export async function commitTree(repo: string, parentSha: string, treeSha: string, message: string): Promise<string> {
+  const commit = await gh<{sha: string}>(`/repos/${repo}/git/commits`, {
+    method: 'POST',
+    body: JSON.stringify({message, tree: treeSha, parents: [parentSha]}),
+  })
+  return commit.sha
+}
+
+export type CommitSummary = {sha: string; date: string; message: string}
+
+/** The latest commits of a branch, newest first. */
+export async function listCommits(repo: string, branch: string, count = 30): Promise<CommitSummary[]> {
+  const list = await gh<{sha: string; commit: {message: string; author: {date: string}; committer: {date: string}}}[]>(
+    `/repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=${count}`,
+  )
+  return list.map((c) => ({
+    sha: c.sha,
+    date: c.commit.committer?.date ?? c.commit.author.date,
+    message: c.commit.message,
+  }))
 }

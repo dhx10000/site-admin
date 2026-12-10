@@ -31,7 +31,8 @@ export async function GET(request: Request, {params}: {params: Promise<{token: s
   const headers: Record<string, string> = {
     'Cache-Control': 'public, max-age=31536000, immutable',
     'X-Robots-Tag': 'noindex, nofollow',
-    'Content-Security-Policy': "frame-ancestors 'self'",
+    // `sandbox` keeps site files away from the editor's login even when a preview URL is opened in its own tab.
+    'Content-Security-Policy': "frame-ancestors 'self'; sandbox allow-scripts allow-forms allow-popups",
     'Access-Control-Allow-Origin': '*',
   }
 

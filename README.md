@@ -67,7 +67,8 @@ npm run dev
 
 ## Known limits of this first version
 
-- No image uploads yet: Claude can only use images already in the site.
-- No login rate limiting yet; use long passwords.
+- Images can be attached in the chat (JPG, PNG, WebP, GIF, SVG; photos are shrunk to 2000 px in the browser). They are saved in `images/uploads/` of the site.
+- **History** lists the published versions (the commits of the live branch); Restore puts one on the draft as a new change.
+- Wrong passwords are limited to 5 per 15 minutes per email and per IP address, counted in each server instance's memory. For a hard limit, add a rate-limit rule in Vercel → Firewall for `POST /api/login`.
 - One person editing a site at a time (a second tab's changes are refused, not lost).
 - A chat message can run up to 5 minutes (`maxDuration` in `app/api/chat/route.ts`).
