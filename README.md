@@ -72,3 +72,17 @@ npm run dev
 - Wrong passwords are limited to 5 per 15 minutes per email and per IP address, counted in each server instance's memory. For a hard limit, add a rate-limit rule in Vercel → Firewall for `POST /api/login`.
 - One person editing a site at a time (a second tab's changes are refused, not lost).
 - A chat message can run up to 5 minutes (`maxDuration` in `app/api/chat/route.ts`).
+
+## Adding customers (admin page)
+
+Customers are added at **/admin**, by agency staff. This needs a database:
+
+1. Vercel → this project → **Storage** → **Create Database** → **Upstash for Redis**, free plan, region near the customers (Frankfurt for the EU). Connect it to Production and Preview. Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` by itself.
+2. Settings → Environment Variables: `ADMIN_EMAILS` (the staff emails, comma-separated) and `ADMIN_SETUP_CODE` (a long random code, Secret). Redeploy.
+3. Each person in `ADMIN_EMAILS` opens **/admin/setup** once, with the setup code, to choose a password. Later passwords (new colleague, forgotten password) come from the **Password link** button on the admin page.
+
+On the admin page: **Add a customer** checks the repository, branch, GitHub token and Anthropic key, then shows a message with a one-time link (7 days) for staff to send themselves. The customer opens it, chooses a password and is signed in. **Password link** makes a new link (the old one stops working; setting a new password signs out older sessions). **Remove** ends the customer's access; their website is not touched.
+
+Keys typed on the admin page are stored encrypted with a key derived from `SESSION_SECRET` and are only shown as their last 4 characters. If `SESSION_SECRET` changes, enter the keys again.
+
+Data in the database is separated by Vercel environment: Preview deployments never see Production's customers or staff. Customers in the `CUSTOMERS` variable still work and show as read-only.

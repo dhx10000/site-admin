@@ -17,7 +17,7 @@ export class GitHubError extends Error {
 const apiBase = () => process.env.GITHUB_API_URL || 'https://api.github.com'
 
 /** Every call is for one repository (/repos/<owner>/<name>/…), which decides the token. */
-function tokenForPath(path: string) {
+async function tokenForPath(path: string) {
   const match = /^\/repos\/([^/]+\/[^/]+)\//.exec(path)
   if (!match) throw new Error(`Not a repository path: ${path}`)
   return githubTokenFor(match[1])
@@ -28,7 +28,7 @@ async function gh<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: {
       Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${tokenForPath(path)}`,
+      Authorization: `Bearer ${await tokenForPath(path)}`,
       'X-GitHub-Api-Version': '2022-11-28',
       'Content-Type': 'application/json',
       ...init.headers,
@@ -39,6 +39,24 @@ async function gh<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new GitHubError(`GitHub ${init.method ?? 'GET'} ${path}: ${res.status} ${await res.text()}`, res.status)
   }
   return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+/**
+ * Checks, before a customer is saved, that `token` can read `branch` of `repo`.
+ * Returns null when it can, or the reason it can't.
+ */
+export async function checkRepo(repo: string, branch: string, token: string) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return 'repo-format'
+  const headers = {Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`}
+  const res = await fetch(`${apiBase()}/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`, {
+    headers,
+    cache: 'no-store',
+  })
+  if (res.ok) return null
+  if (res.status === 401) return 'github-token'
+  // 404 means: no such repository/branch, or the token has no access to it. Tell which.
+  const repoRes = await fetch(`${apiBase()}/repos/${repo}`, {headers, cache: 'no-store'})
+  return repoRes.ok ? 'branch-not-found' : 'repo-not-found'
 }
 
 export type TreeEntry = {path: string; mode: string; type: 'blob' | 'tree' | 'commit'; sha: string; size?: number}
@@ -157,7 +175,7 @@ export async function merge(repo: string, base: string, head: string, message: s
     method: 'POST',
     headers: {
       Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${githubTokenFor(repo)}`,
+      Authorization: `Bearer ${await githubTokenFor(repo)}`,
       'X-GitHub-Api-Version': '2022-11-28',
       'Content-Type': 'application/json',
     },

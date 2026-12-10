@@ -9,7 +9,7 @@ import {contentType, injectIntoHead, previewReporterScript, readPreviewToken, re
 export async function GET(request: Request, {params}: {params: Promise<{token: string; path?: string[]}>}) {
   const {token, path = []} = await params
   const parsed = readPreviewToken(token)
-  const customer = parsed && customerById(parsed.customerId)
+  const customer = parsed ? await customerById(parsed.customerId) : undefined
   if (!parsed || !customer) return new Response('Not found', {status: 404})
 
   const prefix = `/preview/${token}`

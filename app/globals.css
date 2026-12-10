@@ -92,3 +92,33 @@ select { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; ba
   .workspace { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
   .chat { border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* Help text under fields (login, welcome and admin pages) */
+.field-help { color: var(--muted); font-size: 13px; margin: 6px 0 0; line-height: 1.4; }
+
+/* Admin page */
+.admin { min-height: 100vh; display: flex; flex-direction: column; }
+.admin .site .muted { margin-left: 4px; }
+.admin-body { width: 100%; max-width: 980px; margin: 0 auto; padding: 24px; }
+.admin-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.admin-head h1 { margin: 0; font-size: 24px; }
+.admin-body h2 { margin: 36px 0 4px; font-size: 18px; }
+.muted { color: var(--muted); }
+.small-text { font-size: 13px; }
+.customer-list { list-style: none; margin: 12px 0 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.customer-list li { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.customer-list li:first-child { border-top: 0; }
+.customer-main { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14px; min-width: 0; }
+.customer-main strong { font-size: 15px; }
+.customer-main a { color: var(--brand); }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+button.danger { color: var(--error); }
+.error-notice { background: #fdecea; color: var(--error); }
+.admin-form { max-width: 600px; }
+.admin-form .field { margin-top: 14px; }
+.admin-form .field .field { margin-top: 0; }
+.admin-form label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.admin-form input:not([type=checkbox]), .admin-form select { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; }
+.admin-form label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; margin-top: 8px; font-size: 13px; }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+textarea.handover { width: 100%; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 10px; resize: vertical; }
