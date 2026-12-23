@@ -90,3 +90,14 @@ Data in the database is separated by Vercel environment: Preview deployments nev
 ## When the AI allowance is used up
 
 Give each customer an Anthropic Console workspace with a monthly spend limit. When the limit is reached (or the account has a billing problem), the editor tells the owner that this month's AI allowance is used up, that the published site is not affected, and whom to contact: the `SUPPORT_CONTACT` variable (for example `Anna Nowak, anna@studio.pl, +48 600 000 000`), or "your website developer" if it is not set. The server log line starts with `AI service refused (ai-allowance)`.
+
+## Built sites (React, Vite, Next…)
+
+Choose **Site type → Built by Vercel** on the admin page for a site that Vercel builds (it has a `package.json` with a build script; the admin page refuses such a site as plain HTML).
+
+- The preview pane shows **Vercel's own preview of the draft**: `<project>-git-ai-draft-<team>.vercel.app`, worked out from the "Vercel" mark Vercel puts on each commit on GitHub. If the address is longer than Vercel allows and gets shortened, paste the real one in **Draft preview address**.
+- After each change the editor waits for Vercel's build (about a minute). **Publish works only once the build succeeded**, so a broken change never reaches the live site.
+- Undo and Discard save a **new version** instead of moving the draft back: Vercel does not always build a version again, so going back would leave the preview showing the undone change.
+- The GitHub token also needs **Commit statuses: Read**.
+- If the site's previews are protected (Vercel's default) and the owner is not on that Vercel team, add a **Vercel preview pass**: in the site's Vercel project, Settings → Deployment Protection → Protection Bypass for Automation → Add Secret. It reaches the owner's browser and only lets them view that project's previews. Safari blocks the pass inside the frame: **Open in new tab** works everywhere.
+- Claude may not change build settings (package.json, lock files, tsconfig, vite and other config files, scripts/). Uploaded images go to `public/uploads/`.

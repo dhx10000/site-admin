@@ -23,7 +23,7 @@ const IMAGE_MEDIA: Record<string, 'image/jpeg' | 'image/png' | 'image/gif' | 'im
   webp: 'image/webp',
 }
 
-const TEXT_EXT = /\.(html?|css|js|mjs|json|txt|md|svg|xml|csv|webmanifest)$/i
+const TEXT_EXT = /\.(html?|css|scss|js|mjs|jsx|ts|tsx|vue|svelte|astro|mdx?|json|txt|svg|xml|csv|webmanifest)$/i
 const MAX_READ = 200_000
 const MAX_STEPS = 40
 
@@ -84,7 +84,8 @@ class Workspace {
  * Files the developer looks after: server code (Vercel functions in api/), Vercel and Git settings,
  * and the site's rules for this editor. Claude may read them, never change them.
  */
-const DEVELOPER_FILES = /^(api\/|vercel\.json$|\.gitignore$|\.vercelignore$|AGENTS\.md$|package(-lock)?\.json$)/i
+const DEVELOPER_FILES =
+  /^(api\/|scripts\/|vercel\.json$|\.gitignore$|\.vercelignore$|AGENTS\.md$|package(-lock)?\.json$|(pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$|tsconfig[\w.-]*\.json$|(vite|next|astro|svelte|nuxt|tailwind|postcss|eslint)\.config\.[cm]?[jt]s$|\.env)/i
 
 function guardWrite(path: string) {
   if (DEVELOPER_FILES.test(path)) {
@@ -249,7 +250,15 @@ function systemPrompt(customer: Customer, files: string[], rules: string | null,
     '- Never add trackers, analytics, cookies, or scripts, fonts or embeds from other websites: the site is in the EU.',
     '- Files in api/ (server code, e.g. sending the contact form), vercel.json, .gitignore, package.json and AGENTS.md belong to the website developer: you may read them, but not change them. If a request needs them (for example a different address for form e-mails), say kindly that the developer will do it, and do the rest.',
     '',
-    `The owner is looking at the page ${pagePath} (file ${pageFile}). "This page" means that page.`,
+    ...(customer.siteKind === 'built'
+      ? [
+          'This site is built by Vercel from source code (for example React with Vite). Texts usually live in content files (such as src/content.ts) or in the components under src/; images are served from public/.',
+          '- Change texts and simple styles in the existing source files. Keep the code valid: matching quotes, brackets and commas, the same types and the same structure. Never add packages or imports from packages that are not already used.',
+          '- Never change build settings or scripts (package.json, lock files, tsconfig, vite or other config files, scripts/).',
+          '- After your change, Vercel builds a new preview; this takes about a minute. If the build fails, the owner cannot publish until it is undone or fixed.',
+          '- You cannot see which page the owner is looking at. If "this page" is unclear, ask which page they mean.',
+        ]
+      : [`The owner is looking at the page ${pagePath} (file ${pageFile}). "This page" means that page.`]),
     '',
     rules ? `Site rules from the developer:\n${rules}\n` : '',
     `Files of the site:\n${files.slice(0, 400).join('\n')}${files.length > 400 ? `\n… and ${files.length - 400} more` : ''}`,
@@ -293,14 +302,18 @@ export async function runAgent(opts: {
   if (images.length) {
     const blocks: Anthropic.ContentBlockParam[] = []
     for (const sitePath of images.slice(0, 6)) {
-      const entry = (await getFiles(customer.repo, draftSha)).find((f) => `/${f.path}` === sitePath)
+      // On a built site, /uploads/… is the file public/uploads/….
+      const entry = (await getFiles(customer.repo, draftSha)).find(
+        (f) => `/${f.path}` === sitePath || f.path === `public${sitePath}`,
+      )
       const type = IMAGE_MEDIA[sitePath.split('.').pop()?.toLowerCase() ?? '']
       if (!entry || !type) continue
       const data = (await getBlob(customer.repo, entry.sha)).toString('base64')
       blocks.push({type: 'image', source: {type: 'base64', media_type: type, data}})
     }
     const last = messages.at(-1)!
-    const note = `[The owner attached ${images.length === 1 ? 'an image' : 'images'}, already saved in the site at: ${images.join(', ')}. Use these paths in the HTML.]`
+    const where = customer.siteKind === 'built' ? ' (served from the public/ folder)' : ''
+    const note = `[The owner attached ${images.length === 1 ? 'an image' : 'images'}, already saved in the site at: ${images.join(', ')}${where}. Use these paths in the page.]`
     last.content = [
       ...blocks,
       {type: 'text', text: `${typeof last.content === 'string' ? last.content : ''}\n\n${note}`},

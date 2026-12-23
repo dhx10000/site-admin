@@ -84,7 +84,7 @@ export async function moveBranch(repo: string, branch: string, sha: string, forc
 }
 
 export async function getCommit(repo: string, sha: string) {
-  return gh<{sha: string; tree: {sha: string}; parents: {sha: string}[]; message: string}>(
+  return gh<{sha: string; tree: {sha: string}; parents: {sha: string}[]; message: string; committer: {date: string}}>(
     `/repos/${repo}/git/commits/${sha}`,
   )
 }
@@ -163,9 +163,12 @@ export async function commitFiles(
 
 /** How many commits `head` is ahead of / behind `base`. */
 export async function compare(repo: string, base: string, head: string) {
-  const data = await gh<{ahead_by: number; behind_by: number; commits: {sha: string; commit: {message: string}}[]}>(
-    `/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
-  )
+  const data = await gh<{
+    ahead_by: number
+    behind_by: number
+    /** Oldest first, up to 250. */
+    commits: {sha: string; commit: {message: string; tree: {sha: string}}}[]
+  }>(`/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`)
   return data
 }
 
@@ -209,4 +212,67 @@ export async function listCommits(repo: string, branch: string, count = 30): Pro
     date: c.commit.committer?.date ?? c.commit.author.date,
     message: c.commit.message,
   }))
+}
+
+export type VercelBuild = {
+  /** pending: building; success: ready; failure/error: the build failed. */
+  state: 'pending' | 'success' | 'failure' | 'error'
+  /** When Vercel last reported on this commit. */
+  at: string
+  /** The Vercel team and project, from the link to the build on vercel.com. */
+  team: string | null
+  project: string | null
+}
+
+/**
+ * What Vercel last reported on a commit (the "Vercel" mark next to it on GitHub), or null if nothing yet.
+ * Needs "Commit statuses: Read" on the token.
+ */
+export async function vercelBuild(repo: string, sha: string): Promise<VercelBuild | null> {
+  const list = await gh<
+    {context: string; state: VercelBuild['state']; created_at: string; target_url: string | null}[]
+  >(`/repos/${repo}/commits/${sha}/statuses?per_page=100`)
+  // Newest first. "Vercel" for one connected project, "Vercel – <project>" when several are connected.
+  const latest = list.find((s) => /^Vercel( |$)/.test(s.context) && !/Preview Comments/i.test(s.context))
+  if (!latest) return null
+  const link = /^https:\/\/vercel\.com\/([^/]+)\/([^/]+)\//.exec(latest.target_url ?? '')
+  return {state: latest.state, at: latest.created_at, team: link?.[1] ?? null, project: link?.[2] ?? null}
+}
+
+/**
+ * The address Vercel gives the newest preview of a branch: <project>-git-<branch>-<team>.vercel.app.
+ * Vercel shortens addresses longer than 63 characters; then the admin page takes the address instead.
+ */
+export function branchPreviewUrl(team: string, project: string, branch: string) {
+  const slug = branch.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+  const host = `${project}-git-${slug}-${team}`
+  return host.length <= 63 ? `https://${host}.vercel.app` : null
+}
+
+/**
+ * Checks, before a built site is saved, that `token` can read Vercel's build results on `branch`
+ * ("Commit statuses: Read"), and whether the site looks built (it has a build script) or plain.
+ */
+export async function checkBuiltSite(repo: string, branch: string, token: string) {
+  const headers = {Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`}
+  const statuses = await fetch(`${apiBase()}/repos/${repo}/commits/${encodeURIComponent(branch)}/statuses?per_page=1`, {
+    headers,
+    cache: 'no-store',
+  })
+  return {canReadBuilds: statuses.ok}
+}
+
+/** True when the repository has a package.json with a build script: Vercel builds it, it is not plain files. */
+export async function looksBuilt(repo: string, branch: string, token: string) {
+  const res = await fetch(`${apiBase()}/repos/${repo}/contents/package.json?ref=${encodeURIComponent(branch)}`, {
+    headers: {Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${token}`},
+    cache: 'no-store',
+  })
+  if (!res.ok) return false
+  try {
+    const pkg = (await res.json()) as {scripts?: Record<string, string>}
+    return Boolean(pkg.scripts?.build)
+  } catch {
+    return false
+  }
 }

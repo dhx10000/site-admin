@@ -13,7 +13,7 @@ import {
   fromStored,
   storedCustomers,
 } from './config'
-import {checkRepo} from './github'
+import {checkBuiltSite, checkRepo, looksBuilt} from './github'
 import {ending, seal} from './secrets'
 import {getJSON, key, redis, transaction} from './store'
 
@@ -84,6 +84,9 @@ export type CustomerView = {
   hasPassword: boolean
   githubToken: string | null
   anthropicKey: string | null
+  siteKind: 'static' | 'built'
+  previewUrl: string
+  vercelBypass: string | null
 }
 
 export const view = (c: Customer): CustomerView => ({
@@ -98,6 +101,9 @@ export const view = (c: Customer): CustomerView => ({
   hasPassword: Boolean(c.passwordHash),
   githubToken: c.source === 'settings' ? (c.githubTokenEnv ?? null) : ending(c.githubToken),
   anthropicKey: c.source === 'settings' ? (c.anthropicKeyEnv ?? null) : ending(c.anthropicKey),
+  siteKind: c.siteKind ?? 'static',
+  previewUrl: c.previewUrl ?? '',
+  vercelBypass: ending(c.vercelBypass),
 })
 
 export async function listCustomers(): Promise<CustomerView[]> {
@@ -126,6 +132,13 @@ export type CustomerInput = {
   /** Remove the customer's own key and use the default again. */
   clearGithubToken?: boolean
   clearAnthropicKey?: boolean
+  /** 'static' (plain files) or 'built' (Vercel builds it). */
+  siteKind?: string
+  /** Built sites: the draft preview's address, if it can't be worked out. */
+  previewUrl?: string
+  /** Built sites: Vercel's Protection Bypass for Automation secret. Empty: keep the saved one. */
+  vercelBypass?: string
+  clearVercelBypass?: boolean
 }
 
 const text = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -167,8 +180,19 @@ export async function saveCustomer(input: CustomerInput, id?: string): Promise<C
   const githubToken = text(input.githubToken, 500) || (input.clearGithubToken ? '' : current?.githubToken || '')
   const anthropicKey = text(input.anthropicKey, 500) || (input.clearAnthropicKey ? '' : current?.anthropicKey || '')
 
-  const repoProblem = await checkRepo(repo, branch, githubToken || defaultGithubToken())
+  const token = githubToken || defaultGithubToken()
+  const repoProblem = await checkRepo(repo, branch, token)
   if (repoProblem) throw new AdminError(repoProblem)
+
+  const siteKind = input.siteKind === 'built' ? 'built' : 'static'
+  const previewUrl = text(input.previewUrl, 300).replace(/\/+$/, '')
+  const vercelBypass = text(input.vercelBypass, 200) || (input.clearVercelBypass ? '' : current?.vercelBypass || '')
+  if (siteKind === 'static' && (await looksBuilt(repo, branch, token))) throw new AdminError('looks-built')
+  if (siteKind === 'built') {
+    if (!liveUrl) throw new AdminError('live-url-needed')
+    if (previewUrl && !/^https:\/\/[^\s/]+$/.test(previewUrl)) throw new AdminError('preview-url-invalid')
+    if (!(await checkBuiltSite(repo, branch, token)).canReadBuilds) throw new AdminError('github-statuses')
+  }
   if (text(input.anthropicKey, 500) && !(await anthropicKeyWorks(anthropicKey))) throw new AdminError('ai-key-invalid')
 
   const stored: StoredCustomer = {
@@ -187,6 +211,9 @@ export async function saveCustomer(input: CustomerInput, id?: string): Promise<C
     branch,
     liveUrl: liveUrl || undefined,
     lang,
+    siteKind,
+    previewUrl: siteKind === 'built' && previewUrl ? previewUrl : undefined,
+    vercelBypassSealed: siteKind === 'built' && vercelBypass ? seal(vercelBypass) : undefined,
     passwordHash: existing?.passwordHash,
     passwordChangedAt: existing?.passwordChangedAt,
     createdAt: existing?.createdAt ?? Date.now(),

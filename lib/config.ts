@@ -30,9 +30,21 @@ export type Customer = {
    * and Vercel only deploys commits from members of the team that hosts the site.
    */
   githubTokenEnv?: string
+  /**
+   * 'static' (default): plain files, shown in the preview as they are.
+   * 'built': Vercel builds the site (React, Vite, Next…); the preview is Vercel's own preview of the draft.
+   */
+  siteKind?: 'static' | 'built'
+  /** Built sites: the address of the draft branch's Vercel preview, when it can't be worked out. */
+  previewUrl?: string
   /** Admin page only: the keys, decrypted (server only, never sent to a browser). */
   anthropicKey?: string
   githubToken?: string
+  /**
+   * Built sites: a Vercel "Protection Bypass for Automation" secret, so a protected preview can be shown.
+   * Unlike the other keys it does reach the owner's browser (in the preview address).
+   */
+  vercelBypass?: string
   /** When the password was last set (ms); sessions from before that are signed out. */
   passwordChangedAt?: number
   createdAt?: number
@@ -42,10 +54,11 @@ export type Customer = {
 /** How a customer from the admin page is saved: keys encrypted. */
 export type StoredCustomer = Omit<
   Customer,
-  'anthropicKey' | 'githubToken' | 'source' | 'anthropicKeyEnv' | 'githubTokenEnv'
+  'anthropicKey' | 'githubToken' | 'vercelBypass' | 'source' | 'anthropicKeyEnv' | 'githubTokenEnv'
 > & {
   anthropicKeySealed?: string
   githubTokenSealed?: string
+  vercelBypassSealed?: string
 }
 
 export const DRAFT_BRANCH = 'ai-draft'
@@ -74,11 +87,12 @@ function settingsCustomers(): Customer[] {
 }
 
 export function fromStored(s: StoredCustomer): Customer {
-  const {anthropicKeySealed, githubTokenSealed, ...rest} = s
+  const {anthropicKeySealed, githubTokenSealed, vercelBypassSealed, ...rest} = s
   return {
     ...rest,
     anthropicKey: anthropicKeySealed ? unseal(anthropicKeySealed) : undefined,
     githubToken: githubTokenSealed ? unseal(githubTokenSealed) : undefined,
+    vercelBypass: vercelBypassSealed ? unseal(vercelBypassSealed) : undefined,
     source: 'admin',
   }
 }

@@ -122,3 +122,7 @@ button.danger { color: var(--error); }
 .admin-form label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; margin-top: 8px; font-size: 13px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 textarea.handover { width: 100%; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 10px; resize: vertical; }
+
+/* Built sites: the bar above the preview says where the preview stands */
+.pathbar.build-building { background: #fff7e0; }
+.pathbar.build-failed, .pathbar.build-unknown { background: #fdecea; color: var(--error); }

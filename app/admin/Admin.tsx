@@ -17,6 +17,9 @@ type CustomerView = {
   hasPassword: boolean
   githubToken: string | null
   anthropicKey: string | null
+  siteKind: 'static' | 'built'
+  previewUrl: string
+  vercelBypass: string | null
 }
 type Staff = {email: string; hasPassword: boolean}
 type Form = {
@@ -30,6 +33,10 @@ type Form = {
   anthropicKey: string
   clearGithubToken: boolean
   clearAnthropicKey: boolean
+  siteKind: 'static' | 'built'
+  previewUrl: string
+  vercelBypass: string
+  clearVercelBypass: boolean
 }
 /** A link to hand over: either a customer's (with a ready message) or a colleague's. */
 type Handover = {title: string; message: string}
@@ -45,6 +52,10 @@ const EMPTY: Form = {
   anthropicKey: '',
   clearGithubToken: false,
   clearAnthropicKey: false,
+  siteKind: 'static',
+  previewUrl: '',
+  vercelBypass: '',
+  clearVercelBypass: false,
 }
 
 function initialLang(): Lang {
@@ -125,7 +136,14 @@ export default function Admin({noDatabase, staffEmail}: {noDatabase: boolean; st
     setForm(
       target === 'new'
         ? {...EMPTY, lang}
-        : {...EMPTY, ...target, liveUrl: target.liveUrl || 'https://', githubToken: '', anthropicKey: ''},
+        : {
+            ...EMPTY,
+            ...target,
+            liveUrl: target.liveUrl || 'https://',
+            githubToken: '',
+            anthropicKey: '',
+            vercelBypass: '',
+          },
     )
   }
 
@@ -206,8 +224,10 @@ export default function Admin({noDatabase, staffEmail}: {noDatabase: boolean; st
     </div>
   )
 
-  const secret = (name: 'githubToken' | 'anthropicKey', label: string, help: string) => {
-    const clear = name === 'githubToken' ? 'clearGithubToken' : 'clearAnthropicKey'
+  const secret = (name: 'githubToken' | 'anthropicKey' | 'vercelBypass', label: string, help: string) => {
+    const clear = (
+      {githubToken: 'clearGithubToken', anthropicKey: 'clearAnthropicKey', vercelBypass: 'clearVercelBypass'} as const
+    )[name]
     const saved = editing && editing !== 'new' ? editing[name] : null
     return (
       <div className="field">
@@ -285,9 +305,9 @@ export default function Admin({noDatabase, staffEmail}: {noDatabase: boolean; st
                     <span className="muted small-text">
                       {c.source === 'settings'
                         ? t.fromSettings
-                        : `${c.githubToken ? t.ownToken(c.githubToken) : t.defaultToken} · ${
-                            c.anthropicKey ? t.ownKey(c.anthropicKey) : t.defaultKey
-                          }`}
+                        : `${c.siteKind === 'built' ? `${t.builtSite} · ` : ''}${
+                            c.githubToken ? t.ownToken(c.githubToken) : t.defaultToken
+                          } · ${c.anthropicKey ? t.ownKey(c.anthropicKey) : t.defaultKey}`}
                     </span>
                   </div>
                   <span className={`pill ${c.hasPassword ? '' : 'pill-draft'}`}>
@@ -351,7 +371,25 @@ export default function Admin({noDatabase, staffEmail}: {noDatabase: boolean; st
                 <option value="pl">Polski</option>
               </select>
             </div>
+            <div className="field">
+              <label htmlFor="f-kind">{t.form.siteKind}</label>
+              <select
+                id="f-kind"
+                value={form.siteKind}
+                onChange={(e) => setForm({...form, siteKind: e.target.value as Form['siteKind']})}
+              >
+                <option value="static">{t.form.kindStatic}</option>
+                <option value="built">{t.form.kindBuilt}</option>
+              </select>
+              {form.siteKind === 'built' ? <p className="field-help">{t.form.kindHelp}</p> : null}
+            </div>
             {secret('githubToken', t.form.githubToken, t.form.githubHelp)}
+            {form.siteKind === 'built' ? (
+              <>
+                {secret('vercelBypass', t.form.vercelBypass, t.form.vercelBypassHelp)}
+                {field('previewUrl', t.form.previewUrl, t.form.previewUrlHelp, 'url')}
+              </>
+            ) : null}
             {secret('anthropicKey', t.form.anthropicKey, t.form.anthropicHelp)}
             {error ? <p className="login-error">{t.errors[error] ?? t.errors['server-error']}</p> : null}
             <div className="form-actions">

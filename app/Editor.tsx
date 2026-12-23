@@ -5,11 +5,14 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 
 import {type Dict, type Lang, dict} from './i18n'
 
+type Build = {state: 'live' | 'building' | 'ready' | 'failed' | 'unknown'; frameUrl: string | null}
 type Status = {
   draftSha: string
   liveSha: string
   unpublished: number
   previewToken: string
+  /** Built sites only: Vercel's preview of the draft. */
+  build?: Build
 }
 type NoteKind = 'undo' | 'discard' | 'publish' | 'restore'
 type Version = {sha: string; date: string; title: string}
@@ -113,7 +116,8 @@ export default function Editor({
   // Kept as a function of the texts, so it follows a language switch.
   const [notice, setNotice] = useState<((d: Dict) => string) | null>(null)
   const say = (fn: ((d: Dict) => string) | null) => setNotice(() => fn)
-  const sayError = (code: string) => say((d) => d.errors[code] ?? d.errors['server-error'])
+  const sayError = (code: string) =>
+    say((d) => (d.errors[code] ?? d.errors['server-error']).replace('{contact}', contact ?? d.yourDeveloper))
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [versions, setVersions] = useState<Version[] | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -128,7 +132,12 @@ export default function Editor({
   }, [messages, busy, chatKey])
 
   const showPreview = useCallback((s: Status, path: string) => {
-    setFrameSrc(`/preview/${s.previewToken}${path}`)
+    if (!s.build) {
+      setFrameSrc(`/preview/${s.previewToken}${path}`)
+      return
+    }
+    // Built sites: keep showing the last preview until Vercel has built the new one.
+    if (s.build.frameUrl) setFrameSrc(s.build.frameUrl)
   }, [])
 
   const api = useCallback(
@@ -155,6 +164,21 @@ export default function Editor({
       })
       .catch(() => setNotice(() => (d: Dict) => d.errors['server-error']))
   }, [api, showPreview])
+
+  // Built sites: ask again every few seconds while Vercel builds the preview.
+  const buildState = status?.build?.state
+  useEffect(() => {
+    if (buildState !== 'building' || busy) return
+    const timer = setTimeout(() => {
+      api('/api/status', 'GET')
+        .then((s) => {
+          setStatus(s)
+          showPreview(s, pathRef.current)
+        })
+        .catch(() => undefined)
+    }, 5000)
+    return () => clearTimeout(timer)
+  }, [api, showPreview, status, buildState, busy])
 
   // The preview page tells us where the owner has navigated.
   useEffect(() => {
@@ -378,7 +402,12 @@ export default function Editor({
           <button className="ghost" onClick={() => action('discard')} disabled={busy || !unpublished}>
             {t.discard}
           </button>
-          <button className="primary" onClick={() => action('publish')} disabled={busy || !unpublished}>
+          <button
+            className="primary"
+            onClick={() => action('publish')}
+            disabled={busy || !unpublished || (Boolean(status?.build) && status?.build?.state !== 'ready')}
+            title={status?.build && status.build.state !== 'ready' ? t.buildWait : undefined}
+          >
             {t.publish}
           </button>
           <button className="ghost" onClick={openHistory} disabled={busy}>
@@ -558,21 +587,50 @@ export default function Editor({
         </aside>
 
         <section className="preview">
-          <div className="pathbar">
-            <span>
-              {t.youAreOn} <code>{pagePath}</code>
-            </span>
+          <div className={`pathbar ${status?.build ? `build-${status.build.state}` : ''}`}>
+            {status?.build ? (
+              <span>{t.build[status.build.state]}</span>
+            ) : (
+              <span>
+                {t.youAreOn} <code>{pagePath}</code>
+              </span>
+            )}
             <button
               className="ghost small"
-              onClick={() => status && setFrameSrc(`/preview/${status.previewToken}${pathRef.current}?r=${Date.now()}`)}
+              onClick={() => {
+                if (!status) return
+                if (!status.build) {
+                  setFrameSrc(`/preview/${status.previewToken}${pathRef.current}?r=${Date.now()}`)
+                } else if (status.build.frameUrl) {
+                  const url = new URL(status.build.frameUrl)
+                  url.searchParams.set('r', String(Date.now()))
+                  setFrameSrc(url.toString())
+                }
+              }}
             >
               {t.reload}
             </button>
+            {status?.build?.frameUrl ? (
+              // In its own tab the preview works in every browser (Safari blocks the pass inside a frame).
+              <a className="ghost small link" href={status.build.frameUrl} target="_blank" rel="noreferrer">
+                {t.openTab}
+              </a>
+            ) : null}
           </div>
           {frameSrc ? (
-            <iframe ref={frameRef} src={frameSrc} title="Preview" sandbox="allow-scripts allow-forms allow-popups" />
+            <iframe
+              ref={frameRef}
+              src={frameSrc}
+              title="Preview"
+              // A built site's preview comes from Vercel's own address (another site), so it may keep its cookies.
+              sandbox={
+                status?.build
+                  ? 'allow-scripts allow-forms allow-popups allow-same-origin'
+                  : 'allow-scripts allow-forms allow-popups'
+              }
+            />
           ) : (
-            <div className="loading">…</div>
+            <div className="loading">{status?.build ? t.build[status.build.state] : '…'}</div>
           )}
         </section>
       </div>

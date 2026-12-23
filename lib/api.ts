@@ -4,7 +4,15 @@ import {currentCustomer, currentStaff} from './auth'
 import type {Customer} from './config'
 
 /** Errors the editor explains to the owner; anything else is a server error. */
-const KNOWN_ERRORS = ['merge-conflict', 'bad-version', 'bad-image-type', 'image-too-large']
+const KNOWN_ERRORS = [
+  'merge-conflict',
+  'bad-version',
+  'bad-image-type',
+  'image-too-large',
+  'build-failed',
+  'build-not-ready',
+  'github-statuses',
+]
 
 /** Runs a handler for the logged-in customer; answers 401 otherwise and turns errors into JSON. */
 export async function withCustomer(handler: (c: Customer) => Promise<unknown>) {
